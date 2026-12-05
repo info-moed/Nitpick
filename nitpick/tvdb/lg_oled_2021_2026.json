@@ -1,0 +1,516 @@
+{
+  "id": "lg_oled_2021_2026",
+  "extends": "lg_oled_2020",
+  "brand": "LG",
+  "name": "LG OLED 2021–2026 (A/B/C/G/M/Z series, webOS 6 → webOS 26)",
+  "years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+  ],
+  "models": [
+    "2021: A1 B1 C1 G1 Z1",
+    "2022: A2 B2 C2 G2 Z2",
+    "2023: B3 C3 G3 M3 Z3",
+    "2024: B4 C4 G4 M4",
+    "2025: B5 C5 G5 M5",
+    "2026: B6 B6E C6 G6"
+  ],
+  "meter_correction": "WOLED (WRGB) CCSS for A/B/C/G/M through 2024. Tandem panels ('primary RGB tandem': the 2025 G5/M5, and 2026 sets such as the C6H) emit a different spectrum – a CCSS measured on a tandem panel is right; an older WOLED CCSS is only the closest fallback, and a CCMX made with a spectro on your own set is the safest.",
+  "menus": {
+    "picture_mode": "Settings → All Settings → Picture → Picture Mode",
+    "expert": "Settings → All Settings → Picture → Advanced Settings",
+    "brightness": "Picture → Advanced Settings → Brightness",
+    "color": "Picture → Advanced Settings → Color",
+    "white_balance": "Picture → Advanced Settings → Color → White Balance",
+    "cms": "Picture → Advanced Settings → Color → Color Management System (named 'Fine Tune' on some years)",
+    "game": "Settings → General → Game Optimizer (or Picture Mode: Game Optimizer)",
+    "deep_color": "Settings → General → Devices → HDMI Settings → HDMI Deep Color: 4K",
+    "energy": "Settings → General → Power & Energy Saving / OLED Care"
+  },
+  "controls": {
+    "backlight": {
+      "label": "OLED Pixel Brightness (OLED Light before 2024)",
+      "path": "Advanced Settings → Brightness → OLED Pixel Brightness",
+      "min": 0,
+      "max": 100,
+      "default": 80,
+      "confidence": "high",
+      "source": "https://www.rtings.com/tv/reviews/lg/b5-oled/settings"
+    },
+    "black_level": {
+      "label": "Black Level (Brightness on older menus)",
+      "path": "Advanced Settings → Brightness → Black Level",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "confidence": "high"
+    },
+    "contrast": {
+      "label": "Contrast",
+      "path": "Advanced Settings → Brightness → Contrast",
+      "min": 0,
+      "max": 100,
+      "default": 85,
+      "confidence": "high"
+    },
+    "color": {
+      "label": "Color Depth",
+      "path": "Advanced Settings → Color → Color Depth",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "confidence": "high"
+    },
+    "wb2": {
+      "family": "wb2",
+      "label": "White Balance 2 Points",
+      "path": "Advanced Settings → Color → White Balance → Method: 2 Points → Point: {kind} → {ch}",
+      "kind_labels": {
+        "offset": "Low",
+        "gain": "High"
+      },
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "high"
+    },
+    "wbmp": {
+      "family": "wbmp",
+      "label": "White Balance 20 Point IRE",
+      "path": "Advanced Settings → Color → White Balance → Method: 20 Point IRE → IRE {pt} → {ch}",
+      "points": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
+      ],
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "moderate"
+    },
+    "cms": {
+      "family": "cms_lch",
+      "label": "Color Management System",
+      "path": "Advanced Settings → Color → Color Management System → {color} → {ch}",
+      "colors": [
+        "Red",
+        "Green",
+        "Blue",
+        "Cyan",
+        "Magenta",
+        "Yellow"
+      ],
+      "channels": [
+        "Luminance",
+        "Saturation",
+        "Tint"
+      ],
+      "min": -30,
+      "max": 30,
+      "default": 0,
+      "confidence": "moderate"
+    }
+  },
+  "modes": {
+    "sdr_movie": {
+      "picture_mode": "Filmmaker Mode or Expert (Dark space, night)",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture → Picture Mode",
+          "value": "Filmmaker Mode or Expert (Dark space, night)",
+          "confidence": "high"
+        },
+        {
+          "item": "HDMI Deep Color",
+          "path": "General → Devices → HDMI Settings → HDMI Deep Color",
+          "value": "4K for this port",
+          "confidence": "high"
+        },
+        {
+          "item": "Energy Saving / Power Saving Step",
+          "path": "General → Power & Energy Saving",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "AI Picture Pro / AI Brightness / Adaptive brightness",
+          "path": "General → AI Service (AI Picture Settings)",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Auto Dynamic Contrast",
+          "path": "Advanced Settings → Brightness → Auto Dynamic Contrast",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Peak Brightness",
+          "path": "Advanced Settings → Brightness → Peak Brightness",
+          "value": "High for max brightness (Off for the most stable readings)",
+          "confidence": "high"
+        },
+        {
+          "item": "Gamma (Adjust Brightness)",
+          "path": "Advanced Settings → Brightness → Gamma (Adjust Brightness)",
+          "value": "BT.1886 or 2.2",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Gamut",
+          "path": "Advanced Settings → Color → Color Gamut",
+          "value": "Auto Detect",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Temperature",
+          "path": "Advanced Settings → Color → White Balance → Color Temperature",
+          "value": "Warm 50 (2021–2024 scale) / Warm 40 (2025+ scale)",
+          "confidence": "moderate",
+          "source": "https://www.rtings.com/tv/reviews/lg/g5-oled/settings"
+        },
+        {
+          "item": "Super Resolution / Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "TruMotion",
+          "path": "Advanced Settings → Clarity → TruMotion",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Expression Enhancer",
+          "path": "Advanced Settings",
+          "value": "Off (2026 models)",
+          "confidence": "low"
+        }
+      ]
+    },
+    "sdr_game": {
+      "picture_mode": "Game Optimizer",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture Mode",
+          "value": "Game Optimizer",
+          "confidence": "high"
+        },
+        {
+          "item": "Game Genre",
+          "path": "Game Optimizer → Game Genre",
+          "value": "Standard",
+          "why": "Other genres change Black/White Stabilizer",
+          "confidence": "high"
+        },
+        {
+          "item": "Black Stabilizer / White Stabilizer",
+          "path": "Game Optimizer",
+          "value": "0 / 0",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Prevent Input Delay (Input Lag)",
+          "path": "Game Optimizer → Prevent Input Delay",
+          "value": "Boost",
+          "why": "Lowest lag; no measurable picture-quality cost",
+          "lag": true,
+          "confidence": "high",
+          "source": "https://rtings.com/tv/reviews/lg/g3-oled/settings"
+        },
+        {
+          "item": "ALLM / Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "VRR & G-Sync / FreeSync Premium",
+          "path": "Game Optimizer",
+          "value": "On",
+          "why": "No lag penalty",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "TruMotion / Motion smoothing",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise Reduction / MPEG Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "hdr10_movie": {
+      "picture_mode": "Filmmaker Mode or Cinema (HDR)",
+      "setup": [
+        {
+          "item": "OLED Pixel Brightness",
+          "path": "Advanced Settings → Brightness",
+          "value": "100",
+          "confidence": "high"
+        },
+        {
+          "item": "Contrast",
+          "path": "Advanced Settings → Brightness → Contrast",
+          "value": "100",
+          "confidence": "high"
+        },
+        {
+          "item": "Dynamic Tone Mapping",
+          "path": "Advanced Settings → Brightness → Dynamic Tone Mapping",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Auto Dynamic Contrast",
+          "path": "Advanced Settings → Brightness",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Peak Brightness",
+          "path": "Advanced Settings → Brightness → Peak Brightness",
+          "value": "High",
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "hdr10_game": {
+      "picture_mode": "Game Optimizer (HDR)",
+      "setup": [
+        {
+          "item": "Dynamic Tone Mapping",
+          "path": "Advanced Settings → Brightness → Dynamic Tone Mapping",
+          "value": "HGiG",
+          "confidence": "high"
+        },
+        {
+          "item": "Prevent Input Delay (Input Lag)",
+          "path": "Game Optimizer → Prevent Input Delay",
+          "value": "Boost",
+          "why": "Lowest lag; no measurable picture-quality cost",
+          "lag": true,
+          "confidence": "high",
+          "source": "https://rtings.com/tv/reviews/lg/g3-oled/settings"
+        },
+        {
+          "item": "ALLM / Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "VRR & G-Sync / FreeSync Premium",
+          "path": "Game Optimizer",
+          "value": "On",
+          "why": "No lag penalty",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "TruMotion / Motion smoothing",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise Reduction / MPEG Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "dv_movie": {
+      "picture_mode": "Dolby Vision Cinema Home / Cinema (Filmmaker Mode isn't offered for Dolby Vision)",
+      "notes": [
+        {
+          "text": "Dolby Vision picture modes still offer 2-, 10- or 22-point white balance and the CMS ('Fine Tune').",
+          "years": [
+            2023,
+            2024,
+            2025,
+            2026
+          ],
+          "confidence": "moderate",
+          "source": "https://www.soundandvision.com/node/122238"
+        }
+      ]
+    },
+    "dv_game": {
+      "setup": [
+        {
+          "item": "Prevent Input Delay (Input Lag)",
+          "path": "Game Optimizer → Prevent Input Delay",
+          "value": "Boost",
+          "why": "Lowest lag; no measurable picture-quality cost",
+          "lag": true,
+          "confidence": "high",
+          "source": "https://rtings.com/tv/reviews/lg/g3-oled/settings"
+        },
+        {
+          "item": "ALLM / Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "VRR & G-Sync / FreeSync Premium",
+          "path": "Game Optimizer",
+          "value": "On",
+          "why": "No lag penalty",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "TruMotion / Motion smoothing",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise Reduction / MPEG Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ]
+    }
+  },
+  "year_overrides": [
+    {
+      "years": [
+        2021,
+        2022,
+        2023
+      ],
+      "note": "'OLED Light' naming before 2024",
+      "patch": {
+        "controls": {
+          "backlight": {
+            "label": "OLED Light",
+            "path": "Advanced Settings → Brightness → OLED Light"
+          },
+          "black_level": {
+            "label": "Brightness",
+            "path": "Advanced Settings → Brightness → Brightness"
+          }
+        }
+      }
+    },
+    {
+      "years": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "note": "2/10/22 point IRE methods",
+      "patch": {
+        "controls": {
+          "wbmp": {
+            "label": "White Balance 22 Point IRE",
+            "path": "Advanced Settings → Color → White Balance → Method: 22 Points IRE → Point {pt} → {ch}",
+            "points": [
+              0,
+              2.5,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45,
+              50,
+              55,
+              60,
+              65,
+              70,
+              75,
+              80,
+              85,
+              90,
+              95,
+              100
+            ],
+            "confidence": "low",
+            "notes": "LG lists 2, 10 and 22 point IRE methods on recent models; the exact 22 point positions here are unverified – edit them to match what your set shows.",
+            "source": "https://www.manualslib.com/manual/3154695/Lg-Pf610p-Aeu.html?page=97"
+          }
+        }
+      }
+    }
+  ],
+  "notes": [
+    {
+      "text": "Calman's LG workflow periodically inserts a 25% pattern (every ~45 s for ~5 s) so WOLED auto-dimming doesn't skew long measurements – Nitpick does the same.",
+      "confidence": "high",
+      "source": "https://www.portrait.com/resource-center/lg-2025-oled-and-qned-autocal-guide/"
+    },
+    "Dolby Vision cannot be generated by a Mac. Use DV pattern files on USB (e.g. a commercial DV pattern suite, or Nitpick's experimental generator) or a DV-capable pattern generator."
+  ],
+  "sources": [
+    "https://www.rtings.com/tv/reviews/lg/c4-oled/settings",
+    "https://www.rtings.com/tv/reviews/lg/g5-oled/settings",
+    "https://www.rtings.com/tv/reviews/lg/b6e-oled/settings",
+    "https://www.soundandvision.com/node/122238",
+    "https://www.portrait.com/resource-center/lg-2025-oled-and-qned-autocal-guide/"
+  ],
+  "hgig": {
+    "available": true,
+    "where": "Game Optimizer → Tone Mapping Compensation → HGiG (older menus: Advanced Settings → Brightness → Dynamic Tone Mapping → HGiG)",
+    "confidence": "high",
+    "source": "https://www.lg.com/uk/support/product-support/troubleshoot/help-library/cs-CT00008333-20155146890287/"
+  }
+}

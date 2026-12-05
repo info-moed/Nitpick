@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+import sys, termios, tty, os
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setcbreak(fd)
+print("Place instrument on spot to be measured,")
+print("and hit [A-Z] to read white and setup FWA compensation (keyed to letter)")
+print("[a-z] or [SPACE] to read, 'r' to set reference, 's' to save spectrum,")
+print("Hit ESC or Ctrl-c to exit, any other key to take a reading:", flush=True)
+n = 0
+try:
+    while True:
+        c = os.read(fd, 1)
+        if c in (b"q", b"\x1b", b""):
+            break
+        n += 1
+        print(f"\n Result is XYZ: {95.0+n:.6f} {100.0+n:.6f} {108.0+n:.6f}, D50 Lab: 100 0 0", flush=True)
+        print("Place instrument on spot to be measured,", flush=True)
+        print("Hit ESC or Ctrl-c to exit, any other key to take a reading:", flush=True)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)

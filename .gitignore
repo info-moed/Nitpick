@@ -1,0 +1,13 @@
+# build and environment
+.venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# kept on this Mac only
+research_notes/
+reports/
+docs/NITPICK_PROJECT_NOTES.md

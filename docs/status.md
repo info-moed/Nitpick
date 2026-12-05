@@ -1,0 +1,39 @@
+---
+title: What's tested
+nav_order: 6
+---
+
+# What's tested, and what isn't
+{: .no_toc }
+
+Nitpick is new. This page says plainly what has been checked and what still has to be proven on real hardware.
+{: .fs-5 .fw-300 }
+
+1. TOC
+{:toc}
+
+## Tested
+
+- **Color math** against published references: the Sharma CIEDE2000 test data, ITU reference values (for example PQ at 100 nits = 0.5081, HLG 75 % at 1000 nits = 203 nits) and an independent implementation.
+- **Whole calibrations, closed loop**, against a deliberately mis-calibrated simulated TV, with Samsung and LG control styles, SDR and HDR. Accuracy goes from about 69 to 85–93. The tests include controls that work backwards, a channel that runs out of headroom, top-down multipoint, and the live step when you change the TV before pressing "I set these values".
+- **The app bundle**, off-screen, from a copy outside the project with a bare environment: the window renders, menus are wired, the Mac is kept awake while measuring, requests without the launch secret are refused, a demo calibration runs, and nothing is loaded from outside the bundle.
+- **Stop, the meter check, resume, the meter-correction choice per panel type and year, the final checklist**, and the MCP server – which in the tests runs a 2-point white balance end to end over MCP.
+- **Plumbing:** spotread session handling (with a stand-in spotread), the PGenerator protocol (with a stand-in server), USB pattern code values (decoded and compared), and the meter-correction converter (ArgyllCMS's own installer reads every converted file).
+
+70 automated tests run in about 15 seconds: `.venv/bin/python -m pytest -q`.
+
+## Not yet tested on real hardware
+
+- **A real meter and TV.** In particular, check that ArgyllCMS lists your meter (`spotread -?`) before a long session.
+- **The Mac's pattern window on a TV**, and the Mac's HDR output. The video-LUT check and **Check the Mac's HDR output** button are there to expose problems; if macOS alters HDR levels, use the USB pattern files.
+- **Dolby Vision and HDR10+ pattern files** are experimental: their metadata follows the tools' documented formats, but they haven't been played on a TV. Check for the Dolby Vision / HDR10+ badge.
+- **PGenerator** on a Raspberry Pi.
+- **Automatic TV detection** from the TV's EDID.
+
+## Known limits
+
+- **TV menu data** comes from manuals and reviews and differs by firmware. Low-confidence entries are marked "verify on your set". Nitpick learns each control's real effect either way.
+- **The live step's suggestions** come from the profile's per-click effects. On a TV that reacts much more strongly than the profile assumes, they can swing before settling.
+- **Meter corrections** from the community pack are single-TV measurements without a stated license or, in most cases, a named measurer. See [Meter corrections](meter-corrections.md).
+- **Panel scores** compare against rough, documented expectations for each panel type, not lab data for your model.
+- **Brands:** Samsung and LG only for now.

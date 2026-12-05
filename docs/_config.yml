@@ -1,0 +1,35 @@
+title: Nitpick
+description: Guided TV calibration for Samsung and LG TVs on a Mac – exact TV menu moves from real meter readings, no 3D LUTs.
+url: https://info-moed.github.io
+baseurl: /Nitpick
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-seo-tag
+relative_links:
+  enabled: true
+  collections: false
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+aux_links:
+  "Nitpick on GitHub": "https://github.com/info-moed/Nitpick"
+aux_links_new_tab: false
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/info-moed/Nitpick"
+gh_edit_branch: "main"
+gh_edit_source: docs
+gh_edit_view_mode: "tree"
+footer_content: "Nitpick is free software under the <a href=\"https://github.com/info-moed/Nitpick/blob/main/LICENSE\">GNU GPL v3</a>. Dolby Vision is a trademark of Dolby Laboratories; HDR10+ of HDR10+ Technologies, LLC."
+# Keep command-line flags intact: no "--" -> en dash or "---" -> em dash conversion in prose.
+kramdown:
+  typographic_symbols:
+    ndash: "--"
+    mdash: "---"
+exclude:
+  - "*.sh"

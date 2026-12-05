@@ -1,0 +1,420 @@
+{
+  "id": "lg_oled_2020",
+  "brand": "LG",
+  "name": "LG OLED 2020 (BX, CX, GX, WX, RX, ZX) – webOS 5",
+  "years": [
+    2020
+  ],
+  "models": [
+    "OLED48/55/65/77CX",
+    "OLED55/65/77GX",
+    "OLED55/65/77BX",
+    "OLED65WX",
+    "OLED65RX",
+    "OLED77/88ZX"
+  ],
+  "display_tech": "woled",
+  "meter_correction": "WOLED (WRGB) CCSS. Generic LCD corrections are badly wrong on WOLED white.",
+  "formats": {
+    "hdr10": true,
+    "hdr10plus": false,
+    "dolby_vision": true,
+    "hlg": true,
+    "hgig": true
+  },
+  "menus": {
+    "picture_mode": "Settings → Picture → Picture Mode Settings → Picture Mode",
+    "expert": "Settings → Picture → Picture Mode Settings → Expert Controls",
+    "white_balance": "Settings → Picture → Picture Mode Settings → Expert Controls → White Balance",
+    "cms": "Settings → Picture → Picture Mode Settings → Expert Controls → Color Management System",
+    "game": "Settings → Picture → Picture Mode Settings → Picture Mode → Game; Instant Game Response on the input",
+    "deep_color": "Settings → General → Devices → HDMI Settings → HDMI Ultra HD Deep Color",
+    "energy": "Settings → Picture → Energy Saving"
+  },
+  "controls": {
+    "backlight": {
+      "label": "OLED Light",
+      "path": "Picture Mode Settings → OLED Light",
+      "min": 0,
+      "max": 100,
+      "default": 80,
+      "confidence": "high"
+    },
+    "contrast": {
+      "label": "Contrast",
+      "path": "Picture Mode Settings → Contrast",
+      "min": 0,
+      "max": 100,
+      "default": 85,
+      "confidence": "high"
+    },
+    "black_level": {
+      "label": "Brightness",
+      "path": "Picture Mode Settings → Brightness",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "confidence": "high",
+      "notes": "Black level on LG"
+    },
+    "color": {
+      "label": "Color",
+      "path": "Picture Mode Settings → Color",
+      "min": 0,
+      "max": 100,
+      "default": 50,
+      "confidence": "high"
+    },
+    "tint": {
+      "label": "Tint",
+      "path": "Picture Mode Settings → Tint",
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "confidence": "moderate"
+    },
+    "wb2": {
+      "family": "wb2",
+      "label": "White Balance 2 Points",
+      "path": "Expert Controls → White Balance → Method: 2 Points → Point: {kind} → {ch}",
+      "kind_labels": {
+        "offset": "Low",
+        "gain": "High"
+      },
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "high",
+      "source": "https://www.manualslib.com/manual/1525999/Lg-Hecto2.html?page=88"
+    },
+    "wbmp": {
+      "family": "wbmp",
+      "label": "White Balance 20 Point IRE",
+      "path": "Expert Controls → White Balance → Method: 20 Point IRE → IRE {pt} → {ch}",
+      "points": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
+      ],
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "moderate"
+    },
+    "cms": {
+      "family": "cms_lch",
+      "label": "Color Management System",
+      "path": "Expert Controls → Color Management System → {color} → {ch}",
+      "colors": [
+        "Red",
+        "Green",
+        "Blue",
+        "Cyan",
+        "Magenta",
+        "Yellow"
+      ],
+      "channels": [
+        "Luminance",
+        "Saturation",
+        "Tint"
+      ],
+      "min": -30,
+      "max": 30,
+      "default": 0,
+      "confidence": "moderate",
+      "direction": "Tint sign per color is learned by the solver after the first move"
+    }
+  },
+  "modes": {
+    "sdr_movie": {
+      "picture_mode": "Filmmaker Mode or ISF Expert (Dark Room)",
+      "target": "sdr_movie",
+      "pattern_source": "mac",
+      "enter": "SDR signal; select the picture mode on that input.",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture Mode Settings → Picture Mode",
+          "value": "Filmmaker Mode or isf Expert (Dark Room)",
+          "confidence": "high"
+        },
+        {
+          "item": "HDMI Ultra HD Deep Color",
+          "path": "HDMI Settings → HDMI Ultra HD Deep Color",
+          "value": "On for this port",
+          "confidence": "high"
+        },
+        {
+          "item": "Energy Saving",
+          "path": "Picture → Energy Saving",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "AI Picture / AI Brightness",
+          "path": "Settings → AI Service",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Dynamic Contrast",
+          "path": "Expert Controls → Dynamic Contrast",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Super Resolution",
+          "path": "Expert Controls → Super Resolution",
+          "value": "Off",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Color Gamut",
+          "path": "Expert Controls → Color Gamut",
+          "value": "Auto Detect",
+          "confidence": "high"
+        },
+        {
+          "item": "Gamma",
+          "path": "Expert Controls → Gamma",
+          "value": "BT.1886 (or 2.2 for brighter rooms)",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Temperature",
+          "path": "Expert Controls → White Balance → Color Temperature",
+          "value": "Warm2",
+          "confidence": "high"
+        },
+        {
+          "item": "TruMotion",
+          "path": "Picture Options → TruMotion",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Apply to all inputs",
+          "path": "White Balance → Apply to all inputs",
+          "value": "Optional – applies these white balance values to every input",
+          "confidence": "high"
+        }
+      ]
+    },
+    "sdr_game": {
+      "picture_mode": "Game",
+      "target": "sdr_game",
+      "pattern_source": "mac",
+      "enter": "Select Picture Mode Game on the input.",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture Mode",
+          "value": "Game",
+          "confidence": "high"
+        },
+        {
+          "item": "Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "confidence": "moderate"
+        },
+        {
+          "item": "ALLM / Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "VRR & G-Sync / FreeSync Premium",
+          "path": "Game Optimizer",
+          "value": "On",
+          "why": "No lag penalty",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "TruMotion / Motion smoothing",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise Reduction / MPEG Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "hdr10_movie": {
+      "picture_mode": "Cinema (HDR) / Filmmaker Mode",
+      "target": "hdr_movie",
+      "pattern_source": "usb_files",
+      "enter": "Play HDR10 patterns – the TV switches to its HDR memory.",
+      "setup": [
+        {
+          "item": "OLED Light",
+          "path": "Picture Mode Settings → OLED Light",
+          "value": "100",
+          "confidence": "high"
+        },
+        {
+          "item": "Contrast",
+          "path": "Picture Mode Settings → Contrast",
+          "value": "100",
+          "confidence": "high"
+        },
+        {
+          "item": "Dynamic Tone Mapping",
+          "path": "Expert Controls → Dynamic Tone Mapping",
+          "value": "Off",
+          "why": "Content-adaptive; makes tracking unmeasurable",
+          "confidence": "high"
+        },
+        {
+          "item": "Peak Brightness",
+          "path": "Expert Controls → Peak Brightness",
+          "value": "High",
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Use 10% windows. Full-field patterns over ~20% APL trigger ABL."
+      ]
+    },
+    "hdr10_game": {
+      "picture_mode": "Game (HDR)",
+      "target": "hdr_game",
+      "pattern_source": "usb_files",
+      "enter": "Game mode, HDR signal.",
+      "setup": [
+        {
+          "item": "Dynamic Tone Mapping",
+          "path": "Expert Controls → Dynamic Tone Mapping",
+          "value": "HGiG",
+          "why": "Disables TV tone mapping; console sets the clip point",
+          "confidence": "high"
+        },
+        {
+          "item": "ALLM / Instant Game Response",
+          "path": "General → Devices → HDMI Settings",
+          "value": "On",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "VRR & G-Sync / FreeSync Premium",
+          "path": "Game Optimizer",
+          "value": "On",
+          "why": "No lag penalty",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "TruMotion / Motion smoothing",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise Reduction / MPEG Noise Reduction",
+          "path": "Advanced Settings → Clarity",
+          "value": "Off",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Xbox: calibrate this first, then run 'Calibrate HDR for games'; with HGiG the max should land near the TV's measured peak (≈ 700–800 nits on CX)."
+      ]
+    },
+    "dv_movie": {
+      "picture_mode": "Dolby Vision Cinema Home / Cinema",
+      "target": "dv",
+      "pattern_source": "usb_files",
+      "enter": "Play Dolby Vision pattern files (DV badge appears). The Mac cannot send Dolby Vision.",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture Mode",
+          "value": "Cinema Home or Cinema (Dolby Vision)",
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Dolby Vision applies its own display mapping on top of your adjustments; calibrate with low-APL windows and verify with DV content patterns."
+      ]
+    },
+    "dv_game": {
+      "picture_mode": "Dolby Vision Game",
+      "target": "dv",
+      "pattern_source": "usb_files",
+      "enter": "Dolby Vision gaming source (Xbox Series X) or DV patterns with Game mode.",
+      "setup": []
+    },
+    "hlg": {
+      "picture_mode": "Cinema (HLG)",
+      "target": "hlg",
+      "pattern_source": "usb_files",
+      "enter": "Play HLG pattern files.",
+      "setup": []
+    }
+  },
+  "priors": {
+    "gain_high": 0.008,
+    "gain_low": 0.006,
+    "offset_high": 0.002,
+    "offset_low": 0.012,
+    "multipoint_signal": 0.0011,
+    "backlight_per_step": 0.012,
+    "cms_lum_per_step": 0.5,
+    "cms_sat_per_step": 1.0,
+    "cms_hue_per_step": 0.6
+  },
+  "notes": [
+    "OLED auto-dimming (TPC/GSR) lowers luminance during long static patterns; Nitpick inserts a 25% gray pattern periodically on OLED profiles.",
+    "Burn-in caution: don't leave bright windowed patterns up for long periods; Nitpick moves and rests patterns on OLED during long runs.",
+    "LG has no HDR10+ support. Dolby Vision cannot be sent from a Mac."
+  ],
+  "sources": [
+    "https://www.rtings.com/tv/reviews/lg/cx-oled/settings",
+    "https://www.manualslib.com/manual/1525999/Lg-Hecto2.html?page=88",
+    "https://lightillusion.com/lg_manual.html"
+  ],
+  "hgig": {
+    "available": true,
+    "where": "Picture → Picture Mode Settings → Expert Controls → Dynamic Tone Mapping → HGiG",
+    "confidence": "high"
+  }
+}

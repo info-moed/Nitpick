@@ -1,0 +1,167 @@
+"""Stop, meter check, correction discovery and resume – through the same App the window and MCP use."""
+import time
+
+import numpy as np
+import pytest
+
+from nitpick.meter import correction_kind, find_corrections
+from nitpick.meter import SimulatedMeter
+from nitpick.server import App, sessions_dir
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # sessions and autosaves land here
+    a = App(simulate=True)
+    a.start_session({"tv_id": "samsung_2019", "year": 2019, "mode": "sdr_movie", "accuracy": "quick"})
+    return a
+
+
+def wait(app, timeout=30):
+    end = time.time() + timeout
+    while app.job.get("state") == "running" and time.time() < end:
+        time.sleep(0.05)
+    return app.job["state"]
+
+
+def test_stop_ends_a_sweep_and_keeps_nothing(app):
+    app.session.acc = dict(app.session.acc, settle=0.2)   # slow enough to stop mid-sweep
+    app.run_job("baseline")
+    time.sleep(0.5)
+    app.stop_job()
+    assert wait(app, 5) == "stopped"
+    assert "baseline" not in app.session.snapshots       # a partial sweep must not become the baseline
+
+
+def test_stop_releases_a_step_waiting_for_the_person(app):
+    app.run_job("uniformity", 3)                           # waits for "move the meter to position 1"
+    for _ in range(100):
+        if app.prompt:
+            break
+        time.sleep(0.02)
+    assert app.prompt
+    app.stop_job()
+    assert wait(app, 5) == "stopped"
+    app.run_job("metercheck")                              # and the next run isn't stopped by the old Stop
+    assert wait(app) == "done"
+
+
+def test_meter_check_passes_on_a_good_setup_and_catches_a_meter_off_the_screen(app):
+    app.run_job("metercheck")
+    assert wait(app) == "done" and app.job["result"]["passed"], app.job["result"].get("problems")
+    app.sim_tv.current_XYZ = lambda: (0.01, 0.01, 0.01)    # meter lying on the table
+    app.run_job("metercheck")
+    assert wait(app) == "done"
+    res = app.job["result"]
+    assert not res["passed"] and "barely sees any light" in res["problems"][0]
+
+
+def test_corrections_are_found_and_matched_to_the_panel(tmp_path):
+    def ccss(name, display, tech=""):
+        (tmp_path / name).write_text(f'CCSS\nDESCRIPTOR "x"\nDISPLAY "{display}"\nTECHNOLOGY "{tech}"\n')
+    ccss("lg.ccss", "LG OLED TV", "WOLED")
+    ccss("sam.ccss", "Samsung QLED", "Quantum Dot LED")
+    ccss("qdo.ccss", "Samsung S95", "QD-OLED")
+    ccss("crt.ccss", "Old CRT", "CRT")
+    (tmp_path / "notes.txt").write_text("ignore me")
+    found = {c["name"]: c["kind"] for c in find_corrections([str(tmp_path)])}
+    assert found == {"LG OLED TV": "woled", "Samsung QLED": "qd_lcd", "Samsung S95": "qdoled", "Old CRT": None}
+    assert correction_kind("QD-OLED") == "qdoled" and correction_kind("WOLED (WRGB)") == "woled"
+    # the real wording of the corrections Calibrite PROFILER ships (imported with oeminst)
+    assert correction_kind("EDR for OLED created with primaries R, G, B, White LED OLED") == "woled"
+    assert correction_kind("WLED AC LG Samsung LCD White LED IPS") == "wled"  # LED-backlit LCD TVs
+    assert correction_kind("LG G5 Primary RGB Tandem WOLED") == "woled_tandem"  # newer stack, its own spectrum
+    assert correction_kind("Addition of Dell ... RG-Phosphor Family EDR LCD RG Phosphor") is None  # not quantum dot
+
+
+def test_resume_restores_results_values_and_what_was_learned(app):
+    for step in ("baseline", "wb2"):
+        app.run_job(step)
+        assert wait(app) == "done"
+    s = app.session
+    for sv in s.solvers.values():  # stand-in for several rounds of learning this TV
+        sv.J, sv.updates = sv.J * 1.7, 3
+    app.run_job("metercheck")      # any finished step autosaves
+    assert wait(app) == "done"
+    learned = {k: v.J.tolist() for k, v in s.solvers.items()}
+    saved = sorted(p.name for p in sessions_dir().glob("autosave-*.json"))
+    assert saved                                           # autosaved after each step
+    listed = app.saved_sessions()
+    assert listed[0]["name"] == saved[-1] and {"baseline", "wb2", "metercheck"} <= set(listed[0]["steps_done"])
+
+    b = App(simulate=True)                                 # e.g. the next day
+    st = b.start_session({"resume": saved[-1], "tv_id": "lg_oled_2021_2026", "mode": "hdr10_movie"})
+    assert st["settings"]["tv_id"] == "samsung_2019" and st["settings"]["mode"] == "sdr_movie"  # the file wins
+    r = b.session
+    assert r.values == s.values and r.Lw == pytest.approx(s.Lw)
+    assert set(r.results) == set(s.results) and "baseline" in r.snapshots and r.history == s.history
+    assert b.session_started == app.session_started          # keeps autosaving into the same file
+    b.run_job("wb2")                                        # the solver picks up what it learned
+    assert wait(b) == "done"
+    for k, sv in r.solvers.items():  # TV unchanged since the save: each one in use came from the file, not the priors
+        assert sv.updates == s.solvers[k].updates and np.allclose(sv.J, learned[k])
+    assert set(map(repr, s.solvers)) == set(map(repr, r.solvers)) | set(r._saved_solvers)  # the rest wait for their step
+
+
+def test_panel_type_picks_the_correction_and_how_the_panel_is_treated(tmp_path, monkeypatch):
+    from nitpick import server
+    from nitpick.meter import best_correction
+    from nitpick.patterns import SimPattern
+    from nitpick.virtualtv import VirtualTV
+    monkeypatch.setenv("HOME", str(tmp_path))
+    argyll = tmp_path / "Library/Application Support/ArgyllCMS"
+    argyll.mkdir(parents=True)
+    for name, disp, tech in (("OLEDFamily_20Jul12", "EDR for OLED created with primaries R, G, B, White", "LED OLED"),
+                             ("WLEDFamily_07Feb11", "WLED AC LG Samsung", "LCD White LED IPS"),
+                             ("CRT", "Hitachi CM2112MET", "CRT")):
+        (argyll / f"{name}.ccss").write_text(f'CCSS\nORIGINATOR "X-Rite"\nDISPLAY "{disp}"\nTECHNOLOGY "{tech}"\n')
+    cs = find_corrections([str(argyll)])
+    assert best_correction("woled", cs)["exact"] and best_correction("woled", cs)["label"].startswith("X-Rite OLED family")
+    t = best_correction("woled_tandem", cs)
+    assert t["path"].endswith("OLEDFamily_20Jul12.ccss") and not t["exact"]   # closest, and says so
+    assert best_correction("lcd", cs)["path"].endswith("WLEDFamily_07Feb11.ccss")
+    assert best_correction("qdoled", cs) is None and best_correction("qd_lcd", cs) is None  # none installed: honest
+
+    used = {}
+    monkeypatch.setattr(server, "open_meter", lambda mc: (used.__setitem__("cfg", mc), SimulatedMeter(VirtualTV()))[1])
+    app = App(simulate=False, mac_patterns=lambda d: SimPattern(VirtualTV()))
+    st = app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                            "display_id": 1})
+    assert used["cfg"].correction.endswith("OLEDFamily_20Jul12.ccss")       # applied without being asked
+    assert st["settings"]["panel"] == "woled_tandem" and app.session.profile.is_oled
+    app.start_session({"tv_id": "samsung_2020_2026", "year": 2024, "mode": "sdr_movie", "panel": "qdoled", "display_id": 1})
+    assert app.session.profile.is_oled and used["cfg"].correction is None    # Samsung QD-OLED: OLED handling, no file yet
+    app.start_session({"tv_id": "samsung_2020_2026", "year": 2024, "mode": "sdr_movie", "panel": "lcd", "display_id": 1,
+                       "correction": "/my/own.ccss"})
+    assert used["cfg"].correction == "/my/own.ccss" and not app.session.profile.is_oled   # a hand-picked file wins
+
+
+def test_correction_follows_panel_type_year_and_brand(tmp_path):
+    """The set scripts/import_corrections.py installs: one measured TV per panel type and year."""
+    from nitpick.meter import best_correction
+    sets = [("LG 77C6H (2026)", "WOLED Primary RGB Tandem", "CR-300 2nm"), ("LG G5 (2025)", "WOLED Primary RGB Tandem", "JETI"),
+            ("LG B6 (2026)", "WRGB OLED (WOLED)", "JETI"), ("LG C5 (2025)", "WRGB OLED (WOLED)", "JETI"),
+            ("LG C4 (2024)", "WRGB OLED (WOLED)", "CR-250"), ("Samsung 77S90F with LG panel (2025)", "WRGB OLED (WOLED)", "Hera"),
+            ("Samsung 77S95H (2026)", "QD-OLED", "CR-300"), ("Samsung S95D (2024)", "QD-OLED", "CR-250"),
+            ("Samsung QN90F (2025)", "Quantum dot LCD", "JETI"), ("Samsung QN90D (2024)", "Quantum dot LCD", "JETI"),
+            ("Samsung QN90B (2022)", "Quantum dot LCD", "JETI"), ("LG QNED80", "LG QNED (KSF phosphor LED)", "JETI"),
+            ("LG NANO86 (2020)", "White LED LCD", "CR-250"), ("Samsung DU7200 (2024)", "White LED LCD", "CR-250")]
+    for i, (disp, tech, ref) in enumerate(sets):
+        (tmp_path / f"f{i}.ccss").write_text(f'CCSS\nORIGINATOR "pack"\nDISPLAY "{disp}"\nTECHNOLOGY "{tech}"\nREFERENCE "{ref}"\n')
+    (tmp_path / "OLEDFamily_20Jul12.ccss").write_text('CCSS\nORIGINATOR "X-Rite"\nDISPLAY "EDR for OLED created with primaries R, G, B, White"\n')
+    cs = find_corrections([str(tmp_path)])
+    pick = lambda panel, year, brand: best_correction(panel, cs, year, brand)["name"]  # noqa: E731
+    assert pick("woled_tandem", 2026, "LG") == "LG 77C6H (2026)"      # your C6H
+    assert pick("woled_tandem", 2025, "LG") == "LG G5 (2025)"
+    assert pick("woled", 2026, "LG") == "LG B6 (2026)"                # 42–65" C6 / B6: classic panel, measured file
+    assert pick("woled", 2024, "LG") == "LG C4 (2024)"                # not the generic X-Rite family
+    assert pick("woled", 2025, "Samsung") == "Samsung 77S90F with LG panel (2025)"
+    assert pick("woled", 2024, "Samsung") == "LG C4 (2024)"           # same LG panel generation beats brand
+    assert pick("qdoled", 2026, "Samsung") == "Samsung 77S95H (2026)"
+    assert pick("qd_lcd", 2023, "Samsung") == "Samsung QN90D (2024)"  # no 2023 file: the newer neighbour
+    assert pick("qd_lcd", 2026, "Samsung") == "Samsung QN90F (2025)"
+    assert pick("lg_qned", 2025, "LG") == "LG QNED80"
+    assert pick("lcd", 2019, "Samsung") == "Samsung DU7200 (2024)"    # LCD: brand first (different backlights)
+    assert pick("lcd", 2024, "LG") == "LG NANO86 (2020)"
+    assert best_correction("woled_tandem", cs, 2026, "LG")["exact"]
+    assert correction_kind("Samsung 77S95H RGB QD-OLED Penta Tandem") == "qdoled"

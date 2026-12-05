@@ -1,0 +1,512 @@
+{
+  "id": "samsung_2020_2026",
+  "extends": "samsung_2019",
+  "brand": "Samsung",
+  "name": "Samsung QLED / Neo QLED 2020–2026 (Q60T…QN90H, QN900 8K)",
+  "years": [
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+  ],
+  "models": [
+    "2020: Q60T Q70T Q80T Q90T Q800T Q900TS",
+    "2021: Q60A Q70A Q80A QN85A QN90A QN800A QN900A",
+    "2022: Q60B Q70B Q80B QN85B QN90B QN95B QN800B QN900B",
+    "2023: Q60C Q70C Q80C QN85C QN90C QN95C QN800C QN900C",
+    "2024: Q60D Q70D Q80D QN85D QN90D QN95D QN800D QN900D",
+    "2025: Q7F Q8F QN70F QN80F QN90F QN900F",
+    "2026: QN80H and later 'H' series"
+  ],
+  "display_tech": "lcd_miniled",
+  "meter_correction": "Neo QLED (2021+) and QLED both use quantum-dot backlights: use a QD-LCD CCSS. Mini-LED local dimming makes window size and APL matter – keep the window fixed.",
+  "formats": {
+    "hdr10": true,
+    "hdr10plus": true,
+    "dolby_vision": false,
+    "hlg": true,
+    "hgig": "model/firmware dependent – see notes"
+  },
+  "menus": {
+    "expert": "Settings → All Settings → Picture → Expert Settings",
+    "picture_mode": "Settings → All Settings → Picture → Picture Mode",
+    "game_mode": "Settings → All Settings → Connection → Game Mode Settings → Game Mode (2022+); General → External Device Manager → Game Mode Settings (2020–2021)",
+    "input_signal_plus": "Settings → All Settings → Connection → External Device Manager → Input Signal Plus (2022+); General → External Device Manager (2020–2021)",
+    "eco": "Settings → All Settings → General → Power and Energy Saving",
+    "apply_all": "Expert Settings → Apply Picture Settings"
+  },
+  "controls": {
+    "backlight": {
+      "label": "Brightness",
+      "path": "Expert Settings → Brightness",
+      "min": 0,
+      "max": 50,
+      "default": 50,
+      "confidence": "high",
+      "notes": "From 2020 Samsung renamed Backlight to 'Brightness'; it controls light output.",
+      "source": "https://www.rtings.com/tv/reviews/samsung/q90t-qled/settings"
+    },
+    "black_level": null,
+    "shadow_detail": {
+      "label": "Shadow Detail",
+      "path": "Expert Settings → Shadow Detail",
+      "min": -5,
+      "max": 5,
+      "default": 0,
+      "confidence": "moderate",
+      "notes": "The old black-level control was removed in 2020; Shadow Detail is the remaining low-end lift. Range is ±2 on some models."
+    },
+    "gamma": {
+      "label": "Gamma adjust (BT.1886 / 2.2)",
+      "path": "Expert Settings → Gamma → BT.1886 (or 2.2), then the Gamma adjust slider",
+      "min": -3,
+      "max": 3,
+      "default": 0,
+      "modes": [
+        "sdr_movie",
+        "sdr_game"
+      ],
+      "confidence": "moderate"
+    },
+    "st2084": {
+      "label": "ST.2084 adjust",
+      "path": "Expert Settings → Gamma → ST.2084 slider (HDR only)",
+      "min": -3,
+      "max": 3,
+      "default": 0,
+      "modes": [
+        "hdr10_movie",
+        "hdr10_game",
+        "hdr10plus_movie",
+        "hdr10plus_game"
+      ],
+      "confidence": "moderate",
+      "source": "https://www.rtings.com/tv/reviews/samsung/qn900f/settings"
+    },
+    "wbmp": {
+      "family": "wbmp",
+      "label": "White Balance 20 Point",
+      "path": "Expert Settings → White Balance → 20 Point Settings → Interval {pt}% → {ch}",
+      "points": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
+      ],
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "moderate",
+      "notes": "Present on 2021+ Neo QLED. Absent on the 2020 Q90T (2-point only).",
+      "source": "https://www.soundandvision.com/content/samsung-qn65qn90a-neo-qled-lcd-ultra-hdtv-review-settings"
+    }
+  },
+  "modes": {
+    "sdr_movie": {
+      "picture_mode": "FILMMAKER MODE or Movie",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Picture → Picture Mode",
+          "value": "FILMMAKER MODE (2020+) or Movie",
+          "why": "Most accurate presets; both allow Expert Settings",
+          "confidence": "high"
+        },
+        {
+          "item": "Input Signal Plus",
+          "path": "External Device Manager → Input Signal Plus",
+          "value": "On for this HDMI port",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Space Settings",
+          "path": "Expert Settings → Color Space Settings",
+          "value": "Auto (Custom only for the CMS step)",
+          "confidence": "high"
+        },
+        {
+          "item": "Contrast Enhancer",
+          "path": "Expert Settings → Contrast Enhancer",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Picture Clarity",
+          "path": "Expert Settings → Picture Clarity Settings",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Local Dimming",
+          "path": "Expert Settings → Local Dimming",
+          "value": "High (keep fixed for the whole run)",
+          "confidence": "high"
+        },
+        {
+          "item": "Brightness Optimization / Adaptive Brightness",
+          "path": "General → Power and Energy Saving",
+          "value": "Off",
+          "why": "Ambient-light auto dimming changes readings mid-run",
+          "confidence": "high"
+        },
+        {
+          "item": "Intelligent Mode / Adaptive Picture / AI Picture",
+          "path": "General → Intelligent Mode Settings (name varies by year)",
+          "value": "Off",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Apply Picture Settings",
+          "path": "Expert Settings → Apply Picture Settings",
+          "value": "Current Source or All Sources",
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "sdr_game": {
+      "picture_mode": "Game Mode On (separate memory)",
+      "setup": [
+        {
+          "item": "Game Mode",
+          "path": "Connection → Game Mode Settings → Game Mode",
+          "value": "On (or Auto)",
+          "confidence": "high"
+        },
+        {
+          "item": "AI Auto Game Mode / Game picture presets",
+          "path": "Game Bar → Picture Mode / Game Genre",
+          "value": "Off / Standard (no genre enhancement)",
+          "confidence": "low"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Auto Low Latency Mode (ALLM)",
+          "path": "External Device Manager / Connection → Game Mode Settings → Game Mode: Auto",
+          "value": "Auto",
+          "why": "Console switches the TV into its lowest-lag game memory automatically",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Game Motion Plus",
+          "path": "Game Mode Settings → Game Motion Plus",
+          "value": "Off",
+          "why": "Motion interpolation in Game Mode adds input lag",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "FreeSync / VRR",
+          "path": "Game Mode Settings → FreeSync Premium Pro (VRR)",
+          "value": "On",
+          "why": "No lag penalty; avoids tearing. Doesn't affect calibration",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Input label / Input Signal Plus",
+          "path": "External Device Manager → Input Signal Plus; Source → Edit → icon",
+          "value": "Input Signal Plus On. Label 'PC' only if you need 4:4:4 for desktop text",
+          "why": "PC label changes picture memory/available modes",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Noise reduction / Picture Clarity",
+          "path": "Expert Settings",
+          "value": "Off (most are locked out in Game Mode)",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ]
+    },
+    "hdr10_movie": {
+      "picture_mode": "FILMMAKER MODE or Movie (HDR)",
+      "setup": [
+        {
+          "item": "Brightness",
+          "path": "Expert Settings → Brightness",
+          "value": "50 (max)",
+          "confidence": "high"
+        },
+        {
+          "item": "Contrast",
+          "path": "Expert Settings → Contrast",
+          "value": "50 (max)",
+          "confidence": "high"
+        },
+        {
+          "item": "HDR Tone Mapping",
+          "path": "Expert Settings → HDR Tone Mapping",
+          "value": "Static (2022+)",
+          "why": "Static tracks ST.2084 best; Active brightens but is content-dependent",
+          "confidence": "high",
+          "source": "https://www.rtings.com/tv/reviews/samsung/qn90d-qn90dd-qled/settings"
+        },
+        {
+          "item": "Contrast Enhancer",
+          "path": "Expert Settings → Contrast Enhancer",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "confidence": "high"
+        },
+        {
+          "item": "Local Dimming",
+          "path": "Expert Settings → Local Dimming",
+          "value": "High",
+          "confidence": "high"
+        }
+      ]
+    },
+    "hdr10_game": {
+      "picture_mode": "Game Mode (HDR)",
+      "setup": [
+        {
+          "item": "Game Mode",
+          "path": "Connection → Game Mode Settings → Game Mode",
+          "value": "On",
+          "confidence": "high"
+        },
+        {
+          "item": "HGiG / Game HDR",
+          "path": "Game Mode Settings → HGiG (or Game HDR: Off)",
+          "value": "HGiG if present",
+          "why": "TV stops tone mapping; the console's HDR calibration then sets the clip point",
+          "confidence": "low"
+        },
+        {
+          "item": "HDR10+ GAMING",
+          "path": "Game Mode Settings → HDR10+ GAMING",
+          "value": "Off while calibrating",
+          "confidence": "low"
+        },
+        {
+          "item": "Auto Low Latency Mode (ALLM)",
+          "path": "External Device Manager / Connection → Game Mode Settings → Game Mode: Auto",
+          "value": "Auto",
+          "why": "Console switches the TV into its lowest-lag game memory automatically",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Game Motion Plus",
+          "path": "Game Mode Settings → Game Motion Plus",
+          "value": "Off",
+          "why": "Motion interpolation in Game Mode adds input lag",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "FreeSync / VRR",
+          "path": "Game Mode Settings → FreeSync Premium Pro (VRR)",
+          "value": "On",
+          "why": "No lag penalty; avoids tearing. Doesn't affect calibration",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Input label / Input Signal Plus",
+          "path": "External Device Manager → Input Signal Plus; Source → Edit → icon",
+          "value": "Input Signal Plus On. Label 'PC' only if you need 4:4:4 for desktop text",
+          "why": "PC label changes picture memory/available modes",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Noise reduction / Picture Clarity",
+          "path": "Expert Settings",
+          "value": "Off (most are locked out in Game Mode)",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        {
+          "text": "Several users reported HGiG disappearing from 2024 models after a Tizen firmware update; check what your firmware offers.",
+          "years": [
+            2024
+          ],
+          "confidence": "low",
+          "source": "https://eu.community.samsung.com/t5/tv/hgig-mode-has-been-removed-in-the-latest-tizen-os-update-for/td-p/12748678"
+        },
+        "Xbox Series X: calibrate this mode first, then run Settings → General → TV & display options → Calibrate HDR for games. With HGiG on, set max luminance where the pattern just disappears (≈ the TV's measured peak)."
+      ]
+    },
+    "hdr10plus_movie": {
+      "picture_mode": "FILMMAKER MODE or Movie (HDR10+)",
+      "pattern_source": "usb_files"
+    },
+    "hdr10plus_game": {
+      "picture_mode": "Game Mode (HDR10+ GAMING)",
+      "target": "hdr_game",
+      "pattern_source": "usb_files",
+      "enter": "Game Mode on, HDR10+ GAMING source.",
+      "setup": [
+        {
+          "item": "Auto Low Latency Mode (ALLM)",
+          "path": "External Device Manager / Connection → Game Mode Settings → Game Mode: Auto",
+          "value": "Auto",
+          "why": "Console switches the TV into its lowest-lag game memory automatically",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Game Motion Plus",
+          "path": "Game Mode Settings → Game Motion Plus",
+          "value": "Off",
+          "why": "Motion interpolation in Game Mode adds input lag",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "FreeSync / VRR",
+          "path": "Game Mode Settings → FreeSync Premium Pro (VRR)",
+          "value": "On",
+          "why": "No lag penalty; avoids tearing. Doesn't affect calibration",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Input label / Input Signal Plus",
+          "path": "External Device Manager → Input Signal Plus; Source → Edit → icon",
+          "value": "Input Signal Plus On. Label 'PC' only if you need 4:4:4 for desktop text",
+          "why": "PC label changes picture memory/available modes",
+          "lag": true,
+          "confidence": "moderate"
+        },
+        {
+          "item": "Noise reduction / Picture Clarity",
+          "path": "Expert Settings",
+          "value": "Off (most are locked out in Game Mode)",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "HDR10+ GAMING arrived on 2022 Q70B and above."
+      ]
+    }
+  },
+  "year_overrides": [
+    {
+      "years": [
+        2020
+      ],
+      "note": "2020: 2-point only on many models (e.g. Q90T)",
+      "patch": {
+        "controls": {
+          "wbmp": null
+        },
+        "menus": {
+          "game_mode": "Settings → General → External Device Manager → Game Mode Settings → Game Mode",
+          "input_signal_plus": "Settings → General → External Device Manager → Input Signal Plus",
+          "expert": "Settings → Picture → Expert Settings"
+        }
+      }
+    },
+    {
+      "years": [
+        2021
+      ],
+      "note": "2021: Tizen 2021 menus",
+      "patch": {
+        "menus": {
+          "game_mode": "Settings → General → External Device Manager → Game Mode Settings → Game Mode",
+          "input_signal_plus": "Settings → General → External Device Manager → Input Signal Plus"
+        }
+      }
+    },
+    {
+      "years": [
+        2020,
+        2021
+      ],
+      "note": "No HDR Tone Mapping control before 2022",
+      "patch": {
+        "modes": {
+          "hdr10_movie": {
+            "setup_remove": [
+              "HDR Tone Mapping"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "notes": [
+    "No Dolby Vision on any Samsung TV – Samsung uses HDR10+ instead.",
+    {
+      "text": "HDR Tone Mapping (Active/Static) was introduced on 2022 models.",
+      "years": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "confidence": "high",
+      "source": "https://www.rtings.com/tv/reviews/samsung/qn90b-qled/settings"
+    },
+    {
+      "text": "HDR10+ GAMING: 2022 Q70B and above.",
+      "years": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "confidence": "high",
+      "source": "https://news.samsung.com/us/samsung-electronics-delivers-premium-hdr10-gaming-standard-support-new-screens/"
+    },
+    "Mini-LED sets: blooming and local dimming change black and near-black readings with window size; use 10% windows on a black background for HDR, 18% for SDR, and the same window for the whole session."
+  ],
+  "sources": [
+    "https://www.rtings.com/tv/reviews/samsung/q90t-qled/settings",
+    "https://www.soundandvision.com/content/samsung-qn65qn90a-neo-qled-lcd-ultra-hdtv-review-settings",
+    "https://www.rtings.com/tv/reviews/samsung/qn90b-qled/settings",
+    "https://www.rtings.com/tv/reviews/samsung/qn90d-qn90dd-qled/settings",
+    "https://www.rtings.com/tv/reviews/samsung/qn90f/settings",
+    "https://www.rtings.com/tv/reviews/samsung/qn900f/settings"
+  ]
+}

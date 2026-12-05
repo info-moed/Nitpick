@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nitpick/nitpick/tvdb/schema.json",
+  "title": "Nitpick TV profile",
+  "description": "One TV family (brand + model years). Every factual field may carry a confidence (high|moderate|low) and sources; low-confidence entries are shown with a 'verify on your set' badge.",
+  "type": "object",
+  "required": ["id", "brand", "name", "years", "controls", "modes"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+    "extends": {"type": "string", "description": "id of a profile to inherit from (deep-merged, this file wins)"},
+    "brand": {"type": "string"},
+    "name": {"type": "string"},
+    "years": {"type": "array", "items": {"type": "integer"}},
+    "models": {"type": "array", "items": {"type": "string"}},
+    "display_tech": {"enum": ["lcd", "lcd_qd", "lcd_miniled", "woled", "qdoled", "other"]},
+    "meter_correction": {"type": "string", "description": "advice for CCSS/CCMX choice"},
+    "formats": {
+      "type": "object",
+      "description": "Signal formats the set supports",
+      "properties": {
+        "hdr10": {"type": "boolean"}, "hdr10plus": {"type": "boolean"}, "dolby_vision": {"type": "boolean"},
+        "hlg": {"type": "boolean"}, "hgig": {"type": ["boolean", "string"]}
+      }
+    },
+    "menus": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
+    "controls": {
+      "type": "object",
+      "description": "Canonical control ids used by the engine: backlight, black_level, contrast, gamma, st2084, color, tint, shadow_detail, wb2, wbmp, cms",
+      "additionalProperties": {"$ref": "#/$defs/control"}
+    },
+    "modes": {
+      "type": "object",
+      "description": "Keys: sdr_movie, sdr_game, hdr10_movie, hdr10_game, hdr10plus_movie, hdr10plus_game, dv_movie, dv_game, hlg",
+      "additionalProperties": {"$ref": "#/$defs/mode"}
+    },
+    "priors": {"type": "object", "additionalProperties": {"type": "number"}},
+    "year_overrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["years", "patch"],
+        "properties": {"years": {"type": "array", "items": {"type": "integer"}}, "patch": {"type": "object"}, "note": {"type": "string"}}
+      }
+    },
+    "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}},
+    "sources": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "confidence": {"enum": ["high", "moderate", "low"]},
+    "text": {"type": "string"},
+    "note": {
+      "oneOf": [
+        {"type": "string"},
+        {"type": "object", "properties": {"text": {"type": "string"}, "years": {"type": "array"}, "confidence": {"$ref": "#/$defs/confidence"}, "source": {"type": "string"}}}
+      ]
+    },
+    "control": {
+      "type": "object",
+      "properties": {
+        "label": {"type": "string"},
+        "path": {"type": "string", "description": "Menu path; '{ch}', '{kind}', '{pt}', '{color}' placeholders for families"},
+        "min": {"type": "number"}, "max": {"type": "number"}, "default": {"type": "number"},
+        "family": {"enum": ["wb2", "wbmp", "cms_rgb", "cms_lch"]},
+        "points": {"type": "array", "items": {"type": "number"}, "description": "wbmp stimulus points in %"},
+        "channels": {"type": "array", "items": {"type": "string"}},
+        "colors": {"type": "array", "items": {"type": "string"}},
+        "has_luminance": {"type": "boolean"},
+        "direction": {"type": "string", "description": "what + does, if known"},
+        "modes": {"type": "array", "items": {"type": "string"}, "description": "limit to these modes"},
+        "confidence": {"$ref": "#/$defs/confidence"},
+        "notes": {"type": "string"},
+        "source": {"type": "string"}
+      }
+    },
+    "mode": {
+      "type": "object",
+      "properties": {
+        "picture_mode": {"type": "string"},
+        "enter": {"type": "string", "description": "How the TV gets into this memory (signal type + menu)"},
+        "pattern_source": {"enum": ["mac", "mac_hdr", "usb_files", "external"], "description": "Recommended way to show patches"},
+        "target": {"type": "string", "description": "key in nitpick.targets.TARGETS"},
+        "setup": {"type": "array", "items": {"$ref": "#/$defs/setup_item"}},
+        "controls": {"type": "array", "items": {"type": "string"}},
+        "steps": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}}
+      }
+    },
+    "setup_item": {
+      "type": "object",
+      "required": ["item"],
+      "properties": {
+        "item": {"type": "string"}, "path": {"type": "string"}, "value": {"type": "string"},
+        "why": {"type": "string"}, "confidence": {"$ref": "#/$defs/confidence"}
+      }
+    }
+  }
+}

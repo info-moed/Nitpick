@@ -1,0 +1,461 @@
+{
+  "id": "samsung_2019",
+  "brand": "Samsung",
+  "name": "Samsung 2019 QLED / UHD (Q60R–Q90R, Q900R, RU8000 series)",
+  "years": [
+    2019
+  ],
+  "models": [
+    "Q60R",
+    "Q65R",
+    "Q70R",
+    "Q80R",
+    "Q90R",
+    "Q900R",
+    "RU8000",
+    "RU7300",
+    "RU7100"
+  ],
+  "display_tech": "lcd_qd",
+  "meter_correction": "Q-series: use a quantum-dot (QD-LCD / 'QLED') CCSS. RU (non-QD) series: a white-LED (WLED/PFS) CCSS. Without a matching correction an i1D3 can be several ΔE off on white point alone.",
+  "formats": {
+    "hdr10": true,
+    "hdr10plus": true,
+    "dolby_vision": false,
+    "hlg": true,
+    "hgig": false
+  },
+  "menus": {
+    "expert": "Settings → Picture → Expert Settings",
+    "picture_mode": "Settings → Picture → Picture Mode",
+    "game_mode": "Settings → General → External Device Manager → Game Mode Settings → Game Mode",
+    "input_signal_plus": "Settings → General → External Device Manager → Input Signal Plus",
+    "eco": "Settings → General → Eco Solution",
+    "apply_all": "Settings → Picture → Expert Settings → Apply Picture Settings"
+  },
+  "controls": {
+    "backlight": {
+      "label": "Backlight",
+      "path": "Expert Settings → Backlight",
+      "min": 0,
+      "max": 50,
+      "default": 50,
+      "confidence": "high",
+      "notes": "Light output. For max-brightness calibration leave at 50."
+    },
+    "black_level": {
+      "label": "Brightness",
+      "path": "Expert Settings → Brightness",
+      "min": 0,
+      "max": 50,
+      "default": 0,
+      "confidence": "moderate",
+      "notes": "Black level (not light output) on 2019 sets."
+    },
+    "contrast": {
+      "label": "Contrast",
+      "path": "Expert Settings → Contrast",
+      "min": 0,
+      "max": 50,
+      "default": 45,
+      "confidence": "high"
+    },
+    "color": {
+      "label": "Color",
+      "path": "Expert Settings → Color",
+      "min": 0,
+      "max": 50,
+      "default": 25,
+      "confidence": "high"
+    },
+    "tint": {
+      "label": "Tint (G/R)",
+      "path": "Expert Settings → Tint (G/R)",
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "confidence": "moderate"
+    },
+    "shadow_detail": {
+      "label": "Shadow Detail",
+      "path": "Expert Settings → Shadow Detail",
+      "min": -2,
+      "max": 2,
+      "default": 0,
+      "confidence": "moderate"
+    },
+    "gamma": {
+      "label": "Gamma (BT.1886) adjust",
+      "path": "Expert Settings → Gamma → BT.1886, then the slider",
+      "min": -3,
+      "max": 3,
+      "default": 0,
+      "modes": [
+        "sdr_movie",
+        "sdr_game"
+      ],
+      "confidence": "moderate",
+      "direction": "unverified – the solver learns the sign after one move"
+    },
+    "st2084": {
+      "label": "ST.2084 adjust",
+      "path": "Expert Settings → ST.2084 (HDR only)",
+      "min": -3,
+      "max": 3,
+      "default": 0,
+      "modes": [
+        "hdr10_movie",
+        "hdr10_game",
+        "hdr10plus_movie",
+        "hdr10plus_game"
+      ],
+      "confidence": "moderate",
+      "direction": "+ = brighter mid-tones (unverified)"
+    },
+    "wb2": {
+      "family": "wb2",
+      "label": "White Balance 2 Point",
+      "path": "Expert Settings → White Balance → 2 Point → {ch} {kind}",
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "high",
+      "notes": "Offset acts mainly on the low end (~20–30%), Gain on the high end (~80–100%)."
+    },
+    "wbmp": {
+      "family": "wbmp",
+      "label": "White Balance 20 Point",
+      "path": "Expert Settings → White Balance → 20 Point Settings → Interval {pt}% → {ch}",
+      "points": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30,
+        35,
+        40,
+        45,
+        50,
+        55,
+        60,
+        65,
+        70,
+        75,
+        80,
+        85,
+        90,
+        95,
+        100
+      ],
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "confidence": "moderate",
+      "notes": "Q-series. Some RU models only have 2 Point."
+    },
+    "cms": {
+      "family": "cms_rgb",
+      "label": "Color Space Settings (Custom)",
+      "path": "Expert Settings → Color Space Settings → Color Space: Custom → Color: {color} → {ch}",
+      "colors": [
+        "Red",
+        "Green",
+        "Blue",
+        "Yellow",
+        "Cyan",
+        "Magenta"
+      ],
+      "channels": [
+        "Red",
+        "Green",
+        "Blue"
+      ],
+      "min": -50,
+      "max": 50,
+      "default": 0,
+      "confidence": "low",
+      "notes": "Range/defaults vary by firmware: enter what your set shows as the current value before applying suggestions."
+    }
+  },
+  "modes": {
+    "sdr_movie": {
+      "picture_mode": "Movie",
+      "target": "sdr_movie",
+      "pattern_source": "mac",
+      "enter": "Any SDR signal on the HDMI input you calibrate; Picture Mode = Movie.",
+      "setup": [
+        {
+          "item": "Picture Mode",
+          "path": "Settings → Picture → Picture Mode",
+          "value": "Movie",
+          "why": "Most controls and closest to D65 out of the box",
+          "confidence": "high"
+        },
+        {
+          "item": "Input Signal Plus",
+          "path": "External Device Manager → Input Signal Plus",
+          "value": "On for this HDMI port",
+          "why": "Needed for 4K60 4:4:4 / HDR from the Mac",
+          "confidence": "high"
+        },
+        {
+          "item": "HDMI Black Level",
+          "path": "Expert Settings → HDMI Black Level",
+          "value": "Auto, then verify with the black-level step",
+          "why": "Range mismatch crushes or lifts blacks",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "why": "Closest native preset to D65",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Space Settings",
+          "path": "Expert Settings → Color Space Settings",
+          "value": "Auto (switch to Custom only for the CMS step)",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Contrast Enhancer",
+          "path": "Expert Settings → Contrast Enhancer",
+          "value": "Off",
+          "why": "Dynamic gamma ruins tracking",
+          "confidence": "high"
+        },
+        {
+          "item": "Auto Motion Plus",
+          "path": "Expert Settings → Auto Motion Plus Settings",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Digital Clean View",
+          "path": "Expert Settings → Digital Clean View",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Local Dimming",
+          "path": "Expert Settings → Local Dimming",
+          "value": "Your viewing choice (High for max brightness) – keep it fixed for the whole run",
+          "why": "Changes readings; patches must use a window",
+          "confidence": "high"
+        },
+        {
+          "item": "Ambient Light Detection",
+          "path": "General → Eco Solution → Ambient Light Detection",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Power Saving Mode",
+          "path": "General → Eco Solution → Power Saving Mode",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Motion Lighting",
+          "path": "General → Eco Solution → Motion Lighting",
+          "value": "Off",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Apply Picture Settings",
+          "path": "Expert Settings → Apply Picture Settings",
+          "value": "Current Source (or All Sources if every device should share this calibration)",
+          "why": "Settings are stored per input",
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Calibrate on the HDMI port your movie source actually uses, or use Apply Picture Settings → All Sources."
+      ]
+    },
+    "sdr_game": {
+      "picture_mode": "Game (Game Mode On)",
+      "target": "sdr_game",
+      "pattern_source": "mac",
+      "enter": "Turn Game Mode on for the input first – it switches to a separate picture memory.",
+      "setup": [
+        {
+          "item": "Game Mode",
+          "path": "External Device Manager → Game Mode Settings → Game Mode",
+          "value": "On",
+          "confidence": "high"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Contrast Enhancer",
+          "path": "Expert Settings → Contrast Enhancer",
+          "value": "Off",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Game Motion Plus",
+          "path": "Game Mode Settings → Game Motion Plus",
+          "value": "Off",
+          "why": "Motion interpolation in Game Mode adds input lag",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise reduction / Picture Clarity",
+          "path": "Expert Settings",
+          "value": "Off (most are locked out in Game Mode)",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Some Expert Settings are grayed out in Game Mode; the wizard skips steps whose controls you mark unavailable."
+      ]
+    },
+    "hdr10_movie": {
+      "picture_mode": "Movie (HDR)",
+      "target": "hdr_movie",
+      "pattern_source": "usb_files",
+      "enter": "Play an HDR10 signal – the TV switches to its HDR picture memory automatically (HDR badge in the picture menu).",
+      "setup": [
+        {
+          "item": "Backlight",
+          "path": "Expert Settings → Backlight",
+          "value": "50",
+          "confidence": "high"
+        },
+        {
+          "item": "Contrast",
+          "path": "Expert Settings → Contrast",
+          "value": "50",
+          "confidence": "moderate"
+        },
+        {
+          "item": "HDR+ Mode",
+          "path": "Expert Settings → HDR+ Mode",
+          "value": "Off",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Contrast Enhancer",
+          "path": "Expert Settings → Contrast Enhancer",
+          "value": "Off",
+          "confidence": "high"
+        },
+        {
+          "item": "Gamma",
+          "path": "Expert Settings → ST.2084",
+          "value": "0 to start",
+          "confidence": "moderate"
+        },
+        {
+          "item": "Color Tone",
+          "path": "Expert Settings → Color Tone",
+          "value": "Warm2",
+          "confidence": "high"
+        },
+        {
+          "item": "Local Dimming",
+          "path": "Expert Settings → Local Dimming",
+          "value": "High",
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "Use 10% windows: full-field patches trigger ABL.",
+        "HDR10+ content uses this same HDR memory on most Samsung sets (verify with the HDR10+ verify pass)."
+      ]
+    },
+    "hdr10_game": {
+      "picture_mode": "Game (HDR)",
+      "target": "hdr_game",
+      "pattern_source": "usb_files",
+      "enter": "Game Mode on, then send HDR10 (or play USB HDR10 patterns with Game Mode on).",
+      "setup": [
+        {
+          "item": "Game Mode",
+          "path": "External Device Manager → Game Mode Settings → Game Mode",
+          "value": "On",
+          "confidence": "high"
+        },
+        {
+          "item": "Game Motion Plus",
+          "path": "Game Mode Settings → Game Motion Plus",
+          "value": "Off",
+          "why": "Motion interpolation in Game Mode adds input lag",
+          "lag": true,
+          "confidence": "high"
+        },
+        {
+          "item": "Noise reduction / Picture Clarity",
+          "path": "Expert Settings",
+          "value": "Off (most are locked out in Game Mode)",
+          "lag": true,
+          "confidence": "moderate"
+        }
+      ],
+      "notes": [
+        "No HGiG on 2019 models: in the Xbox HDR Game Calibration app, raise the max-luminance slider until the logo just disappears – that's where this TV's tone curve clips."
+      ]
+    },
+    "hdr10plus_movie": {
+      "picture_mode": "Movie (HDR10+)",
+      "target": "hdr_movie",
+      "pattern_source": "usb_files",
+      "enter": "Play HDR10+ pattern files; the menu shows an HDR10+ badge.",
+      "setup": [],
+      "notes": [
+        "Treat as a verification pass after HDR10 calibration unless your set keeps separate HDR10+ values."
+      ]
+    },
+    "hlg": {
+      "picture_mode": "Movie (HLG)",
+      "target": "hlg",
+      "pattern_source": "usb_files",
+      "enter": "Play HLG pattern files.",
+      "setup": []
+    }
+  },
+  "priors": {
+    "gain_high": 0.008,
+    "gain_low": 0.006,
+    "offset_high": 0.002,
+    "offset_low": 0.012,
+    "multipoint_signal": 0.0011,
+    "gamma_per_step": -0.06,
+    "pq_per_step": 0.03,
+    "backlight_per_step": 0.02,
+    "cms_rgb_per_step": 0.0025
+  },
+  "notes": [
+    "Settings are stored per input and per picture mode; SDR, HDR10 and Game each have their own memory.",
+    {
+      "text": "Some 2019 RU-series sets lack 20 Point and Custom color space; mark those controls unavailable.",
+      "confidence": "moderate"
+    }
+  ],
+  "sources": [
+    "https://www.rtings.com/tv/reviews/samsung/q90-q90r/settings"
+  ],
+  "hgig": {
+    "available": false,
+    "confidence": "moderate"
+  }
+}

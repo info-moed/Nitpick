@@ -21,6 +21,7 @@ from . import colormath as cm
 from . import guidance as gd
 from . import patches as pt
 from .targets import MODE_LABELS, MODE_TARGET, TARGETS, Patch, Target, gray
+from .log import log
 from .tvdb import TVProfile, cms_style, wbmp_points
 
 # ---------------------------------------------------------------------------
@@ -155,6 +156,7 @@ class Session:
         self._last_insert = time.time()
         self.stop_flag = threading.Event()
         self.wait_user = lambda message: None   # UI hook: block until the user confirms (e.g. meter moved)
+        self.ab_corrections: list = []          # [(label, path)] the meter check compares the chosen correction with
         self.uniformity: dict | None = None
         self.hgig_result: dict | None = None
 
@@ -242,6 +244,7 @@ class Session:
             spread = float(np.std(np.array(raw)[:, 1]) / max(XYZ[1], 1e-9) * 100) if len(raw) > 1 else 0.0
             m = Measured(p.pid, p.label, tuple(p.rgb), tuple(float(v) for v in XYZ), len(raw), spread, time.time(),
                          [tuple(map(float, x)) for x in raw])
+            log.debug("measured %s: XYZ %.4f %.4f %.4f (%d reads, spread %.2f%%)", p.pid, *m.XYZ, m.n, spread)
             self.readings.append(m)
             return m
 
@@ -504,9 +507,32 @@ class Session:
             elif not self.profile.is_oled and Yb > Y / 300:
                 problems.append(f"Black is only {Y / max(Yb, 1e-9):.0f}:1 below white: light may be leaking under the "
                                 "meter, or the room is bright. (Normal if local dimming is off on this TV.)")
+        ab = self._correction_ab(w) if not problems else None
         return self._finish("metercheck", None, {"rows": [self.analyze(w), self.analyze(k)], "problems": problems,
                                                  "passed": not problems, "metric": None, "white_nits": Y,
-                                                 "black_nits": Yb, "spread_pct": spread, "suggestion": {"moves": []}})
+                                                 "black_nits": Yb, "spread_pct": spread, "correction_ab": ab,
+                                                 "suggestion": {"moves": []}})
+
+    def _correction_ab(self, w: Measured) -> list | None:
+        """Read the same white through the alternative corrections: how much does the choice move this meter?"""
+        alts = [a for a in self.ab_corrections]
+        if not alts or not hasattr(self.meter, "read_with_corrections"):
+            return None
+        with self.lock:
+            self.show(gray(float(cm.pq_inverse_eotf(203)) if self.target.hdr else 1.0, self.s.bits))
+            time.sleep(max(self.acc["settle"], 0.5))
+            readings = self.meter.read_with_corrections([p for _, p in alts])
+        X0 = np.array(w.XYZ)
+        x0, y0 = cm.XYZ_to_xy(X0)
+        ref = self.target.white_XYZ(X0[1])
+        out = []
+        for (label, _), r in zip(alts, readings):
+            X = np.array(r.XYZ)
+            x, y = cm.XYZ_to_xy(X)
+            de = cm.delta_e_2000(cm.XYZ_to_Lab(X * (X0[1] / max(X[1], 1e-9)), ref), cm.XYZ_to_Lab(X0, ref))
+            out.append({"label": label, "x": x, "y": y, "dxy": float(math.hypot(x - x0, y - y0)), "de": de,
+                        "dY_pct": float((X[1] / max(X0[1], 1e-9) - 1) * 100)})
+        return out
 
     # --- warm-up ------------------------------------------------------
     def run_warmup(self, minutes: float | None = None, interval_s: float = 30, progress=None) -> dict:

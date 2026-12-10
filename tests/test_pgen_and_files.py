@@ -112,3 +112,38 @@ def test_spotread_that_never_gets_ready_is_stopped(tmp_path):
         ArgyllSession(MeterConfig(spotread=str(exe), timeout_s=0.5))
     with pytest.raises(ProcessLookupError):
         os.kill(int(pidfile.read_text()), 0)
+
+
+def test_ab_reads_close_the_session_read_once_per_correction_and_reopen(tmp_path):
+    """The meter can only be open once: the A/B one-shot reads must close the live spotread and start it again."""
+    import stat
+
+    from nitpick.meter import ArgyllSession, MeterConfig
+    exe = tmp_path / "spotread"
+    exe.write_text('''#!/usr/bin/env python3
+import os, sys, termios, tty
+args = sys.argv[1:]
+corr = args[args.index("-X") + 1] if "-X" in args else None
+z = {None: 108.0, "/a.ccss": 111.0}.get(corr, 99.0)
+if "-O" in args:
+    print(f"Result is XYZ: 95.000000 100.000000 {z:.6f}, D50 Lab: 100 0 0", flush=True); sys.exit(0)
+fd = sys.stdin.fileno(); tty.setcbreak(fd)
+print("Place instrument on spot to be measured,")
+print("Hit ESC or Ctrl-c to exit, any other key to take a reading:", flush=True)
+while True:
+    c = os.read(fd, 1)
+    if c in (b"q", b"\\x1b", b""): break
+    print(f"\\n Result is XYZ: 95.000000 100.000000 {z:.6f}, D50 Lab: 100 0 0", flush=True)
+    print("Hit ESC or Ctrl-c to exit, any other key to take a reading:", flush=True)
+''')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    m = ArgyllSession(MeterConfig(spotread=str(exe), correction="/tandem.ccss", timeout_s=10))
+    try:
+        first_pid = m.proc.pid
+        assert m.read().XYZ[2] == 99.0                        # opened with the applied correction
+        a, none = m.read_with_corrections(["/a.ccss", None])
+        assert (a.XYZ[2], none.XYZ[2]) == (111.0, 108.0)      # one reading per correction, none = no -X
+        assert m.proc.pid != first_pid and m.proc.poll() is None
+        assert m.read().XYZ[2] == 99.0                        # reopened with the applied correction again
+    finally:
+        m.close()

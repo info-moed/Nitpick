@@ -17,9 +17,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__
-from .meter import (PANELS, MeterConfig, MeterError, SimulatedMeter, best_correction, find_corrections, find_spotread,
-                    open_meter, probe)
+from . import __version__, library
+from . import log as logmod
+from .log import log
+from .meter import (PANELS, MeterConfig, MeterError, SimulatedMeter, best_correction, comparison_corrections,
+                    find_corrections, find_spotread, open_meter, probe)
 from .patterns import SimPattern, StatePattern
 from .report import build_report
 from .targets import MODE_LABELS, TARGETS
@@ -49,6 +51,9 @@ class App:
         self._prompt_ev = threading.Event()
         self.live = False
         self.live_data = None
+        logmod.setup()
+        self.lgtv = None          # LG network control (lgtv.LGTV) once connected
+        self.lgtv_backup = None   # the TV's values from before Nitpick changed anything
 
     # ------------------------------------------------------------------
     def info(self) -> dict:
@@ -61,6 +66,9 @@ class App:
             "rooms": {k: {"label": v["label"], "note": v["note"], "suggest_nits": v["suggest_nits"]} for k, v in ROOMS.items()},
             "displays": self.list_displays(), "steps": STEPS,
             "detected": self.detected(), "saved_sessions": self.saved_sessions(),
+            "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model} if self.lgtv else None,
+            "verbose": logmod.verbose(),
+            "my_tvs": library.summary(),
             # each panel type's correction for every model year the TV profiles cover (the window shows the one in use)
             "panels": [{**p, "by_year": {y: best_correction(p["id"], cors, y, p["brand"]) for y in range(2019, 2027)}}
                        for cors in [find_corrections()] for p in PANELS],
@@ -147,12 +155,22 @@ class App:
                 raise ValueError(f"Unknown pattern source '{source}'")
         self.session = Session(prof, st, self.meter, self.pattern)
         self.session_started = time.strftime("%Y%m%d-%H%M%S")
+        self.tv_name = (body.get("tv_name") or "").strip()   # "Den room": where the finished calibration is saved
+        log.info("session: %s %s, %s, panel %s, accuracy %s, patterns from %s (display %s), correction %s, TV name %r",
+                 prof.name, prof.year, mode, st.panel, st.accuracy, source, body.get("display_id"),
+                 Path(getattr(self, "correction", None) or "none").name, self.tv_name)
         if saved:
             restore(self.session, saved)
             name = Path(body["resume"]).stem
             if name.startswith("autosave-"):  # keep autosaving into the same file
                 self.session_started = name[len("autosave-"):]
         self.session.wait_user = self._wait_user
+        if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
+            self.lgtv.year = prof.year
+            self.session.set_values(self.lgtv.read(self.session.controls))
+        if not self.simulate and st.panel:  # the meter check's A/B: the chosen correction against the alternatives
+            self.session.ab_corrections = comparison_corrections(st.panel, self.correction, find_corrections(),
+                                                                 prof.year, prof.data.get("brand"))
         if self.simulate:
             self.session.acc = dict(self.session.acc, settle=0.05, warmup_min=0)
         self.source = source
@@ -215,7 +233,8 @@ class App:
                 "history": s.history[-50:], "snapshots": list(s.snapshots.keys()),
                 "results": {k: v for k, v in s.results.items()}, "results_rev": len(s.history) * 1000 + len(s.results)
                 + sum(len(str(v.get("metric"))) for v in s.results.values() if isinstance(v, dict)),
-                "pattern": getattr(self.pattern, "current", None), "meter": getattr(self.meter, "name", None)}
+                "pattern": getattr(self.pattern, "current", None), "meter": getattr(self.meter, "name", None),
+                "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model, "backup": bool(self.lgtv_backup)} if self.lgtv else None}
 
     # -- prompts ---------------------------------------------------------
     def _wait_user(self, message: str):
@@ -246,20 +265,120 @@ class App:
             else:
                 self.job["progress"] = {"series": [(t, y) for t, y in a[0][-60:]]}
 
+        log.info("step %s%s started", step, f" ({key})" if key is not None else "")
+
         def work():
             try:
                 res = s.run_step(step, key, progress=progress)
-                self.job.update(state="done", result=_jsonable(res))
+                log.info("step %s finished in %.1f s: metric %s, passed %s", step, time.time() - self.job["t0"],
+                         res.get("metric") if isinstance(res, dict) else None,
+                         res.get("passed") if isinstance(res, dict) else None)
                 try:  # long runs: keep every finished step on disk in case the Mac or meter dies later
                     s.save(str(sessions_dir() / f"autosave-{self.session_started}.json"))
                 except Exception as e:  # noqa: BLE001
                     print(f"autosave failed: {e}", file=sys.stderr)
+                saved = None
+                if step == "verify":  # finished: file it under the TV's name with every setting
+                    try:
+                        saved = self.save_to_library()
+                    except Exception as e:  # noqa: BLE001  – the calibration itself is done; don't fail it
+                        print(f"saving to My TVs failed: {e}", file=sys.stderr)
+                self.job.update(state="done", result=_jsonable(res), saved_to=saved)  # last: callers see it all
             except Stopped:
+                log.info("step %s stopped by the person", step)
                 self.job.update(state="stopped")
             except (MeterError, Exception) as e:  # noqa: BLE001
-                self.job.update(state="error", error=str(e), trace=traceback.format_exc()[-2000:])
+                # stop right here and keep the evidence: the log has the traceback, the zip everything else
+                log.exception("step %s failed: %s", step, e)
+                diag = None
+                try:
+                    diag = str(self.diagnostics())
+                except Exception:  # noqa: BLE001
+                    log.exception("could not save diagnostics")
+                self.job.update(state="error", error=str(e), trace=traceback.format_exc()[-2000:], diagnostics=diag)
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
+
+    def save_to_library(self) -> str:
+        s = self.session
+        rep = sessions_dir() / f"report-{self.session_started}-{s.s.mode}.html"
+        rep.write_text(build_report(s), encoding="utf-8")
+        model = self.lgtv.model if self.lgtv else next((d["name"] for d in self.detected() if d.get("name")), None)
+        tv = library.record(s, self.tv_name, model=model, report=str(rep),
+                            correction=Path(self.correction).name if getattr(self, "correction", None) else None)
+        log.info("saved the %s calibration to My TVs as %r", s.s.mode, tv["name"])
+        return tv["name"]
+
+    # -- LG network control ----------------------------------------------------
+    def lgtv_connect(self, host: str) -> dict:
+        from .lgtv import LGTV
+        s = self.session
+        year = s.profile.year if s else None
+        tv = LGTV(host.strip(), year, user_dir().parent / "lgtv.sqlite")
+        info = tv.connect()          # first time: the TV asks to allow the connection
+        self.lgtv = tv
+        out = {"host": tv.host, "model": info["model"]}
+        if s and s.profile.data.get("brand") == "LG":
+            self.lgtv_backup = tv.backup(s.controls, sessions_dir())
+            got = tv.read(s.controls)
+            s.set_values(got)
+            out.update(read=len(got), backup=str(self.lgtv_backup))
+        return out
+
+    def lgtv_apply(self, step: str, moves: list, key=None) -> dict:
+        """Set the suggested values on the TV, then record them as applied (the same as pressing the remote)."""
+        if not self.lgtv:
+            raise RuntimeError("Not connected to the TV – connect in the equipment step first.")
+        s = self.session
+        if self.lgtv_backup is None:
+            self.lgtv_backup = self.lgtv.backup(s.controls, sessions_dir())
+        values = {m["cid"]: int(m["to"]) for m in moves}
+        self.lgtv.write(values)
+        if step == "adjust":
+            s.set_values(values)
+        else:
+            s.apply(step, moves, key)
+        self.sim_apply(values)
+        return {"set": values}
+
+    def lgtv_restore(self) -> dict:
+        if not (self.lgtv and self.lgtv_backup):
+            raise RuntimeError("Nothing to restore: Nitpick hasn't changed this TV.")
+        self.lgtv.restore(self.lgtv_backup)
+        if self.session:
+            self.session.set_values(self.lgtv.read(self.session.controls))
+        return {"restored": str(self.lgtv_backup)}
+
+    def diagnostics(self) -> Path:
+        """One zip to send when something goes wrong: log, session, the meter's raw output, screens, corrections,
+        the last error. Home folder and account name are replaced, so it can be shared."""
+        import getpass
+        import platform
+        import zipfile
+        home, user = str(Path.home()), getpass.getuser()
+
+        def scrub(text: str) -> str:
+            return text.replace(home, "~").replace(user, "user")
+        about = {"nitpick": __version__, "macos": platform.mac_ver()[0], "machine": platform.machine(),
+                 "python": platform.python_version(), "simulate": self.simulate, "spotread": find_spotread(),
+                 "correction": getattr(self, "correction", None), "source": getattr(self, "source", None),
+                 "job": {k: v for k, v in self.job.items() if k != "result"}, "prompt": self.prompt}
+        parts = {"about.json": about, "displays.json": self.list_displays(), "corrections.json": find_corrections()}
+        if self.session:
+            parts["session.json"] = self.session.to_dict()
+        t = getattr(self.meter, "transcript", None)
+        text = {"meter-transcript.txt": "\n----\n".join(t) if t else "(no spotread output recorded)",
+                "recent-log.txt": "\n".join(logmod.RECENT)}
+        log = Path(home) / "Library" / "Logs" / "Nitpick.log"
+        if log.exists():
+            text["Nitpick.log"] = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-3000:])
+        out = sessions_dir() / time.strftime("diagnostics-%Y%m%d-%H%M%S.zip")
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, obj in parts.items():
+                z.writestr(name, scrub(json.dumps(_jsonable(obj), indent=1)))
+            for name, body in text.items():
+                z.writestr(name, scrub(body))
+        return out
 
     def stop_job(self):
         """Stop: end the running step, including one waiting for the person (move the meter, play a file)."""
@@ -339,6 +458,7 @@ def make_handler(app: App, token: str | None = None):
 
         def do_GET(self):
             path = urlparse(self.path).path
+            t0 = time.time()
             if not self._authorized():
                 return self._send(403, b"Open Nitpick from its app window.", "text/plain")
             try:
@@ -351,12 +471,22 @@ def make_handler(app: App, token: str | None = None):
                 if path == "/api/job":
                     return self._send(200, {**app.job, "prompt": app.prompt, "live": app.live_data if app.live else None,
                                             "pattern": getattr(app.pattern, "current", None)})
+                if path == "/api/log":
+                    from urllib.parse import parse_qs
+                    q = parse_qs(urlparse(self.path).query)
+                    return self._send(200, {"verbose": logmod.verbose(), "lines": logmod.recent(
+                        int(q.get("lines", ["200"])[0]), q.get("problems", ["0"])[0] == "1")})
+                if path == "/api/tvs":
+                    return self._send(200, {"tvs": library.summary()})
                 if path == "/api/report":
                     return self._send(200, build_report(app.session), "text/html")
                 return self._send(404, {"error": "not found"})
             except Exception as e:  # noqa: BLE001
-                print(f"{self.command} {path} failed:\n{traceback.format_exc()}", file=sys.stderr)  # → Nitpick.log
+                log.exception("%s %s failed", self.command, path)  # → Nitpick.log and the recent-lines ring
                 return self._send(500, {"error": str(e), "trace": traceback.format_exc()[-2000:]})
+            finally:
+                if path not in ("/api/job", "/api/state"):  # the window polls these twice a second
+                    log.debug("GET %s %.0f ms", path, (time.time() - t0) * 1000)
 
         def do_POST(self):
             path = urlparse(self.path).path
@@ -382,6 +512,22 @@ def make_handler(app: App, token: str | None = None):
                     s.set_values(b["values"])
                     app.sim_apply(b["values"])
                     return self._send(200, {"ok": True})
+                if path == "/api/tvs/rename":
+                    return self._send(200, library.rename(b["id"], b["name"]))
+                if path == "/api/tvs/delete":
+                    library.delete(b["id"])
+                    return self._send(200, {"ok": True})
+                if path == "/api/verbose":
+                    logmod.set_verbose(bool(b.get("on")))
+                    return self._send(200, {"verbose": logmod.verbose()})
+                if path == "/api/lgtv/connect":
+                    return self._send(200, app.lgtv_connect(b["host"]))
+                if path == "/api/lgtv/apply":
+                    return self._send(200, app.lgtv_apply(b["step"], b["moves"], b.get("key")))
+                if path == "/api/lgtv/restore":
+                    return self._send(200, app.lgtv_restore())
+                if path == "/api/diagnostics":
+                    return self._send(200, {"saved": str(app.diagnostics())})
                 if path == "/api/stop":
                     app.stop_job()
                     return self._send(200, {"ok": True})
@@ -418,8 +564,10 @@ def make_handler(app: App, token: str | None = None):
                     return self._send(200, res)
                 return self._send(404, {"error": "not found"})
             except Exception as e:  # noqa: BLE001
-                print(f"{self.command} {path} failed:\n{traceback.format_exc()}", file=sys.stderr)  # → Nitpick.log
+                log.exception("%s %s failed", self.command, path)  # → Nitpick.log and the recent-lines ring
                 return self._send(500, {"error": str(e), "trace": traceback.format_exc()[-2000:]})
+            finally:
+                log.debug("POST %s", path)
     return H
 
 

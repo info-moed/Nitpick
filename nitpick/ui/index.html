@@ -59,6 +59,7 @@ body.lvl-guided .adv{display:none}kbd{border:1px solid var(--line);border-bottom
     <button data-lvl="expert" onclick="setLevel('expert')" title="Everything: raw data, solver, control editor, shortcuts">Expert</button>
   </div>
   <span id="status" class="small mut hide-sm" aria-live="polite"></span><span style="flex:1"></span>
+  <button onclick="openDrawer('tvs')" aria-label="My TVs">📺<span class="hide-sm"> My TVs</span></button>
   <button onclick="openDrawer('help')" aria-label="Help and glossary">?<span class="hide-sm"> Help</span></button>
   <button class="hide-sm" onclick="fontStep(1)" aria-label="Larger text">A+</button><button class="hide-sm" onclick="fontStep(-1)" aria-label="Smaller text">A−</button>
 </header>
@@ -125,13 +126,34 @@ const STEPTXT={
 // ---------------------------------------------------------------- modal / drawer
 function modal(h){$('mbox').innerHTML=h;$('modal').style.display='flex';const b=$('mbox').querySelector('button');b&&b.focus();}
 function closeModal(){$('modal').style.display='none';}
-function openDrawer(kind){const d=$('drawer');let h=`<div style="display:flex;justify-content:space-between"><h2>${kind=='help'?'Help & glossary':'Expert panel'}</h2><button onclick="$('drawer').classList.remove('open')">Close</button></div>`;
+async function openDrawer(kind){const d=$('drawer');if(kind=='tvs')INFO.my_tvs=(await api('/api/tvs')).tvs;let h=`<div style="display:flex;justify-content:space-between"><h2>${kind=='help'?'Help & glossary':kind=='tvs'?'My TVs':'Expert panel'}</h2><button onclick="$('drawer').classList.remove('open')">Close</button></div>`;
  if(kind=='help'){h+=`<h3>How it works</h3><ol class="small"><li>Nitpick shows a test patch on the TV.</li><li>The meter measures it.</li><li>Nitpick tells you which TV setting to change and by how much.</li><li>You change it with the remote and press <b>Re-test</b>. Repeat until it says ✓.</li></ol>
+  <h3>Troubleshooting</h3><label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" ${INFO.verbose?'checked':''} onchange="setVerbose(this.checked)"><div><div class="what" style="font-weight:500">Verbose logging</div><div class="hint">Logs every measurement, meter answer and request. Turn on before a session you want to troubleshoot.</div></div></label>
+  <p><button onclick="saveDiag()">Save diagnostics</button></p>
   <h3>Keyboard</h3><p class="small"><kbd>M</kbd> measure · <kbd>R</kbd> I made the changes → re-test · <kbd>N</kbd> next · <kbd>B</kbd> back · <kbd>L</kbd> live on/off · <kbd>?</kbd> help</p>
   <h3>Glossary</h3>${Object.entries(GLOSS).map(([k,v])=>`<p class="small"><b>${k}</b> – ${v}</p>`).join('')}
   <h3>Tips</h3><ul class="small"><li>Meter flat in the middle of the screen, cable taped so it can’t tilt.</li><li>Turn room lights off for the black-level step.</li><li>If a suggestion makes things worse, just press Re-test – Nitpick learns how your TV responds.</li><li>Settings are stored per HDMI input; the report lists every final value.</li></ul>`;}
+ else if(kind=='tvs'){h+=myTvs();}
  else{h+=expertPanel();}
  d.innerHTML=h;d.classList.add('open');}
+const dstr=t=>new Date(t*1000).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+function dueBox(st){if(!st||st.state=='none')return '';return st.state=='due'?vbox(['warn','⏰','Time to re-check'],`It’s been a while since ${dstr(st.last)}. A re-check is just the final check: if it still passes, nothing needs changing.`)
+ :st.state=='soon'?vbox(['warn','◷',`Re-check soon – by ${dstr(st.next)}`]):`<p class="small ok">✓ Up to date · next re-check by ${dstr(st.next)}</p>`;}
+function latestByMode(tv){const m={};(tv.calibrations||[]).forEach(c=>{if(!m[c.mode]||m[c.mode].date<c.date)m[c.mode]=c});return Object.values(m).sort((a,b)=>b.date-a.date);}
+function myTvs(){const tvs=INFO.my_tvs||[];if(!tvs.length)return '<p class="mut">No TVs yet. When you finish a calibration, it’s saved here under the TV’s name (you name it in the first step, e.g. “Den room”), with every setting.</p>';
+ return tvs.map(tv=>`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(tv.name)}</h2><span><button class="link" onclick="renameTv('${tv.id}')">Rename</button> <button class="link" onclick="deleteTv('${tv.id}')">Remove</button></span></div>
+  <p class="small mut">${esc(tv.model||tv.profile_name||'')}${tv.year?' · '+tv.year:''}</p>${dueBox(tv.status)}
+  ${latestByMode(tv).map(c=>`<details><summary><b>${esc(c.mode_label)}</b> · ${dstr(c.date)} · score ${c.score_before!=null?Math.round(c.score_before)+' → ':''}${c.score_after!=null?Math.round(c.score_after):'–'}</summary>
+   <p class="small">On the TV: Picture Mode → <b>${esc(c.picture_mode||'')}</b>${c.white_nits?` · white ${Math.round(c.white_nits)} nits`:''}${c.correction?` · meter correction ${esc(c.correction)}`:''}</p>
+   ${(c.checklist||[]).map(k=>`<div class="small">${CHK[k.status]?CHK[k.status][1]:''} ${esc(k.area)}: ${CHK[k.status]?CHK[k.status][2]:esc(k.status)}</div>`).join('')}
+   <h3>Settings (changed from the defaults)</h3><table>${c.settings.filter(x=>x.changed).map(x=>`<tr><td>${esc(x.label)}</td><td><b>${x.value}</b></td><td class="small mut">${esc(x.path)}</td></tr>`).join('')||'<tr><td>None changed</td></tr>'}</table>
+   <details><summary class="small">All ${c.settings.length} settings</summary><table>${c.settings.map(x=>`<tr><td>${esc(x.label)}</td><td>${x.value}</td></tr>`).join('')}</table></details>
+   <p><button onclick="recheck('${tv.id}','${c.mode}')">Re-check this mode</button></p></details>`).join('')}</div>`).join('');}
+function pickTvName(n){OB.tvName=n.trim();const tv=(INFO.my_tvs||[]).find(t=>t.name.toLowerCase()==OB.tvName.toLowerCase());if(tv){Object.assign(OB,{tv:tv.profile,year:tv.year,panel:tv.panel});onboarding();toast('Using the saved settings for '+tv.name);}}
+async function renameTv(id){const tv=INFO.my_tvs.find(t=>t.id==id);const n=prompt('New name for this TV',tv.name);if(!n||n.trim()==tv.name)return;await api('/api/tvs/rename',{id,name:n.trim()});openDrawer('tvs');toast('Renamed','ok');}
+async function deleteTv(id){const tv=INFO.my_tvs.find(t=>t.id==id);if(!confirm(`Remove “${tv.name}” and its saved calibrations from My TVs? Reports stay in the sessions folder.`))return;await api('/api/tvs/delete',{id});openDrawer('tvs');}
+async function recheck(id,mode){const tv=INFO.my_tvs.find(t=>t.id==id);$('drawer').classList.remove('open');Object.assign(OB,{tv:tv.profile,year:tv.year,panel:tv.panel,mode,tvName:tv.name});store.set('ob',OB);
+ await start({});go('verify');toast(`Re-checking ${tv.name} – press “Run final check”`);}
 
 // ---------------------------------------------------------------- onboarding
 const OB_STEPS=['level','tv','goal','time','equip','ready'];
@@ -150,10 +172,12 @@ function onboarding(){if(!INFO)return;if(X()&&OBI<OB_STEPS.length-1&&store.get('
  if(step=='level'){h=`<h1>Welcome to Nitpick</h1><p class="mut">Make your TV show movies and games the way they were made – with exact, step-by-step instructions for your TV’s own menus.</p>
   <h3>How familiar are you with TV calibration?</h3><div class="grid3">
   ${[['guided','🌱','I’m new to this','Plain language, one step at a time. Nitpick explains everything.'],['standard','🔧','I know the basics','Key numbers and charts, fewer explanations.'],['expert','🎛️','I’m an expert','All data, solver internals, editable controls, keyboard shortcuts.']].map(([k,i,t,d])=>`<button class="choice" aria-pressed="${LEVEL==k}" onclick="setLevel('${k}')"><span class="ic">${i}</span><div class="t">${t}</div><div class="d">${d}</div></button>`).join('')}</div>
+  ${(INFO.my_tvs||[]).length?`<h3>Your TVs</h3>${INFO.my_tvs.map(t=>`<div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>${esc(t.name)}</b> <span class="small mut">${esc(t.model||t.profile_name||'')}</span></span><span class="small ${t.status.state=='due'?'warn':t.status.state=='soon'?'warn':'ok'}">${t.status.state=='due'?'⏰ time to re-check':t.status.state=='soon'?'◷ re-check by '+dstr(t.status.next):t.status.state=='ok'?'✓ up to date':''}</span></div>`).join('')}<p><button onclick="openDrawer('tvs')">📺 My TVs – profiles and settings</button></p>`:''}
   ${(INFO.saved_sessions||[]).length?`<h3>Continue where you left off</h3>${INFO.saved_sessions.slice(0,3).map(x=>`<button class="choice" onclick="resume('${esc(x.name)}')"><span class="ic">↩︎</span><div class="t">${esc(x.tv_name)} · ${esc(INFO.modes[x.mode]||x.mode)}</div><div class="d">${x.steps_done.length} step${x.steps_done.length==1?'':'s'} done · saved ${new Date(x.saved*1000).toLocaleString()}</div></button>`).join('')}`:''}
   <h3>You’ll need</h3><ul><li>Your Mac connected to the TV by HDMI</li><li>The meter (Calibrite Display Plus HL) plugged into the Mac</li><li>The TV remote – Nitpick beeps and bounces its Dock icon when it needs you, so you can stay at the TV</li></ul>`;}
  if(step=='tv'){const t=tvRec(),det=INFO.detected&&INFO.detected[0];
   h=`<h1>Which TV?</h1>${det?`<div class="verdict v-ok"><div class="ic">✓</div><div><b>Found: ${esc(det.brand)} ${esc(det.name)}</b><div class="small">${det.model_year?'Model year '+det.model_year:'Year from the TV’s data: '+(det.edid_year||'?')} – pre-selected below. Change it if it’s wrong.</div></div></div>`:'<p class="mut">Pick the closest match. The model year is usually the letter/number in the model name (Samsung QN90<b>D</b> = 2024, LG OLED65C<b>4</b> = 2024).</p>'}
+  <label class="f" for="tvname">Name this TV (e.g. Den room, Kitchen, Bedroom)</label><input id="tvname" list="tvnames" value="${esc(OB.tvName||'')}" placeholder="Den room" onchange="pickTvName(this.value)"><datalist id="tvnames">${(INFO.my_tvs||[]).map(t=>`<option value="${esc(t.name)}">`).join('')}</datalist>
   <label class="f" for="tvsel">TV family</label><select id="tvsel" onchange="OB.tv=this.value;OB.year=null;OB.panel=null;onboarding()">${INFO.tvs.map(x=>`<option value="${x.id}" ${x.id==OB.tv?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
   <label class="f" for="yrsel">Model year</label><select id="yrsel" onchange="OB.year=+this.value;onboarding()">${t.years.map(y=>`<option ${y==(OB.year||Math.max(...t.years))?'selected':''}>${y}</option>`).join('')}</select>
   <label class="f" for="psel">Panel type</label>${panelSelect('psel','OB.panel=this.value;onboarding()')}
@@ -177,6 +201,7 @@ function onboarding(){if(!INFO)return;if(X()&&OBI<OB_STEPS.length-1&&store.get('
   ${OB.source=='mac'?`<label class="f" for="dsel">Which screen is the TV?</label><select id="dsel" onchange="OB.display=+this.value;onboarding()">${disp.map(d=>`<option value="${d.id}" ${(OB.display??(disp.find(x=>!x.builtin)||{}).id)==d.id?'selected':''}>${esc(d.name)} ${d.pixels_wide}×${d.pixels_high}${d.builtin?' (built-in)':''}</option>`).join('')||'<option value="">No external screen found</option>'}</select>${dispChecks()}`:''}
   ${OB.source=='pgenerator'?`<label class="f" for="pg">Raspberry Pi address</label><input id="pg" placeholder="e.g. 192.168.1.50" value="${esc(OB.pgen||'')}" onchange="OB.pgen=this.value"><p class="small mut">Flash PGenerator onto a Raspberry Pi 4, connect its HDMI to the TV and its network to your router.</p>`:''}
   ${OB.source=='usb_files'?usbBox():''}
+  ${tvRec().brand=='LG'?lgBox():''}
   <h3>3. Meter correction ${tip('CCSS')}</h3>${corrStatus()}
   <div class="grid2"><div class="adv"><label class="f" for="ccssp">Use a different file instead (.ccss/.ccmx)</label><input id="ccssp" value="${esc(OB.corr||'')}" placeholder="automatic" onchange="OB.corr=this.value;onboarding()"></div>
   <div class="adv"><label class="f" for="dtype">Built-in display type (-y)</label><select id="dtype" onchange="OB.dtype=this.value"><option value="">(default)</option>${(OB.dtypes||[]).map(d=>`<option value="${d.key}" ${OB.dtype==d.key?'selected':''}>${d.key}: ${esc(d.desc)}</option>`).join('')}</select></div></div>`;}
@@ -195,6 +220,14 @@ function corrStatus(){const p=panelRec(),t=tvRec(),c=p&&(p.by_year||{})[OB.year|
  if(c&&c.exact)return vbox(['ok','✓',`Applied automatically for ${p.label}`],esc(c.label));
  if(c)return vbox(['warn','◐',`Closest available, applied automatically for ${p.label}`],`${esc(c.label)} – not measured on this exact panel type, so white can be slightly off. Best: a .ccss made for this panel, or a .ccmx made with a spectrophotometer on your own TV.`);
  return vbox(['warn','⚠',`No correction for ${p.label} panels is installed yet`],'Nitpick measures without one: results still improve a lot, but white can be off by 1–3 ΔE. Add a .ccss made for this panel type (for example from DisplayCAL’s colorimeter corrections database) to ~/Library/Application Support/ArgyllCMS – Nitpick picks it up automatically.');}
+function lgBox(){return `<h3>Let Nitpick set the TV (optional)</h3><p class="small">Instead of pressing the remote, Nitpick can set white balance, colors and brightness on your LG over your home network. It saves the TV’s current values first, so you can put them back.</p>
+ ${INFO.lgtv?vbox(['ok','✓',`Connected to ${esc(INFO.lgtv.model)}`],`At ${esc(INFO.lgtv.host)} – changes go to the picture mode and input on screen.`):''}
+ <div class="grid2"><div><label class="f" for="lghost">TV’s IP address (TV: Settings › General › Network)</label><input id="lghost" value="${esc(OB.lghost||'')}" placeholder="e.g. 192.168.1.40" onchange="OB.lghost=this.value"></div>
+ <div style="align-self:end"><button onclick="lgConnect()">${INFO.lgtv?'Connect again':'Connect to the TV'}</button></div></div>
+ <p class="small mut">The first time, the TV asks whether to allow the connection – choose Allow with the remote.</p>`;}
+async function lgConnect(){OB.lghost=$('lghost').value.trim();if(!OB.lghost)return toast('Enter the TV’s IP address','bad');toast('Connecting – choose Allow on the TV if it asks…');
+ const r=await api('/api/lgtv/connect',{host:OB.lghost});INFO.lgtv=r;store.set('ob',OB);onboarding();toast('Connected to '+r.model,'ok');}
+async function restoreTv(){const r=await api('/api/lgtv/restore',{});STATE=await api('/api/state');toast('TV settings restored','ok');render();}
 function tlabel(m){const a=minutesToAcc(m),l=INFO.accuracy[a].label;return `${m>=60?(m/60)+' h':m+' min'} → ${l}${a=='quick'?' (fast check & main fixes)':a=='standard'?' (full calibration)':a=='thorough'?' (warm-up, more points, drift tracking)':a=='reference'?' (reference-grade sweeps)':' (maximum: warm-up, huge verification, 9 reads/patch)'}`;}
 function dispChecks(){const d=INFO.displays.find(x=>x.id==(OB.display??(INFO.displays.find(y=>!y.builtin)||{}).id));if(!d)return '';const hdr=!OB.mode.startsWith('sdr'),out=[];
  out.push(d.gamma_table_linear===false?vbox(['bad','✗','A calibration curve is loaded for this screen'],'System Settings → Displays → the TV → Color profile: choose a plain profile (not one made by a calibration app).'):vbox(['ok','✓','Video output is clean (no calibration curve)']));
@@ -242,7 +275,7 @@ async function startExpert(){const v=id=>$(id).value;OB.tv=v('e_tv');OB.year=+v(
  await start({accuracy:v('e_acc'),lux:v('e_lux'),window_pct:+v('e_win'),wb2_high:(+v('e_hi'))/100,display_id:v('e_disp')===''?null:+v('e_disp')});}
 async function resume(name){await start({resume:name});adoptResults();const l=flow();CUR=l.find(id=>id!='setup'&&!stepDone(id))||'verify';KEY=CUR=='wbmp'?String(STATE.wbmp_points[0]):CUR=='cms'?STATE.cms_colors[0]:null;render();}
 async function start(extra={}){store.set('ob',OB);const t=tvRec();const body=Object.assign({tv_id:OB.tv,year:OB.year||Math.max(...t.years),mode:OB.mode,accuracy:minutesToAcc(OB.minutes),room:OB.room,nits:OB.mode.startsWith('sdr')?OB.nits:null,
- window_pct:OB.mode.startsWith('sdr')?18:10,pattern_source:OB.source||recSource(OB.mode),display_id:OB.display??((INFO.displays.find(d=>!d.builtin)||{}).id??null),pgen_host:OB.pgen,port:OB.port||1,display_type:OB.dtype||'',...(OB.corr?{correction:OB.corr}:{}),panel:(panelRec()||{}).id,pattern_dir:OB.packdir?OB.packdir.replace(/\/[^\/]+$/,''):null},extra);
+ window_pct:OB.mode.startsWith('sdr')?18:10,pattern_source:OB.source||recSource(OB.mode),display_id:OB.display??((INFO.displays.find(d=>!d.builtin)||{}).id??null),pgen_host:OB.pgen,port:OB.port||1,display_type:OB.dtype||'',...(OB.corr?{correction:OB.corr}:{}),panel:(panelRec()||{}).id,tv_name:OB.tvName||'',pattern_dir:OB.packdir?OB.packdir.replace(/\/[^\/]+$/,''):null},extra);
  toast('Starting…');STATE=await api('/api/session',body);LAST={};CUR='setup';KEY=null;toast('Session started');render();}
 
 // ---------------------------------------------------------------- calibrate view
@@ -292,7 +325,7 @@ function primaryKind(){if(CUR=='setup')return 'next';if(CUR=='adjust')return 'li
  if(r.suggestion&&r.suggestion.moves&&r.suggestion.moves.length&&!r.passed)return 'retest';return 'next';}
 function primaryAction(){const k=primaryKind();
  if(k=='measure')return `<button class="p big" onclick="run()">${CUR=='verify'?'Run final check':CUR=='metercheck'?'Check the meter':CUR=='baseline'?'Measure starting point':CUR=='gaming'?'Check HGiG on my TV':'Measure'}</button>`;
- if(k=='retest')return `<button class="p big" onclick="applyRetest()">✓ I made the changes – re-test</button>`;
+ if(k=='retest')return STATE.lgtv?`<button class="p big" onclick="applyOnTv()">⚡ Set on TV &amp; re-test</button> <button onclick="applyRetest()">I set them by hand</button>`:`<button class="p big" onclick="applyRetest()">✓ I made the changes – re-test</button>`;
  if(k=='live')return `<button class="p big" onclick="LIVE?stopLive():startLive()">${LIVE?'■ Stop live':'▶ Live readings'}</button>`;
  return `<span class="small mut">${G()?'Nitpick beeps when it needs you':'<kbd>M</kbd> measure · <kbd>R</kbd> re-test · <kbd>N</kbd> next'}</span>`;}
 function chipRow(keys,suf){return `<div class="chips" role="group" aria-label="Points">${keys.map(k=>{const r=LAST[CUR+':'+k];return `<button class="${r?(r.passed?'pass':'fail'):''} ${k==KEY?'cur':''}" onclick="go('${CUR}','${k}')">${k}${suf}</button>`}).join('')}</div>`;}
@@ -314,8 +347,9 @@ async function run(){if(RUNNING){toast('Still measuring – one moment…');retu
 function poll(){clearInterval(POLL);RUNNING=true;const step=CUR,key=KEY;POLL=setInterval(async()=>{let j;try{j=await api('/api/job')}catch(e){return}
  if(j.prompt)showPrompt(j);else if($('modal').dataset.kind=='prompt'){closeModal();$('modal').dataset.kind='';}
  if(j.state=='running'){const p=j.progress;if($('prog'))$('prog').innerHTML=(p&&p.n?`<progress max="${p.n}" value="${p.i}"></progress><p class="small mut">${p.i} of ${p.n} · ${esc(p.label)} · about ${Math.max(1,Math.round(p.eta_s/60))} min left</p>`:`<p class="mut">⏳ Measuring${j.pattern&&j.pattern.label?': '+esc(j.pattern.label):''}… keep the meter still.</p>`)+'<button onclick="stopJob()">■ Stop</button>';}
- else{clearInterval(POLL);RUNNING=false;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=false);if($('prog'))$('prog').innerHTML='';if(j.state=='error'){$('result')&&($('result').innerHTML=vbox(['bad','✗','Something went wrong'],esc(j.error)));return}
+ else{clearInterval(POLL);RUNNING=false;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=false);if($('prog'))$('prog').innerHTML='';if(j.state=='error'){$('result')&&($('result').innerHTML=vbox(['bad','✗','Something went wrong'],esc(j.error))+(j.diagnostics?`<p class="small">Nitpick stopped here and saved the details: <code>${esc(j.diagnostics.replace(/^\/Users\/[^/]+/,'~'))}</code>. An assistant connected over MCP can read them with <code>nitpick_log</code>.</p>`:'<p><button onclick="saveDiag()">Save diagnostics</button> <span class="small mut">a file with the details, safe to share</span></p>'));return}
   if(j.state=='stopped'){$('result')&&($('result').innerHTML=vbox(['warn','■','Stopped'],'Nothing from this run was kept. Measure again when you’re ready.'));return}
+  if(j.saved_to)toast(`Saved to “${j.saved_to}” in My TVs`,'ok');
   if(j.state=='done'&&j.step==step){LAST[step+':'+key]=j.result;STATE=await api('/api/state');REV=STATE.results_rev;if(CUR==step&&KEY==key){render();}
    if(G()&&j.result.passed&&['wb2','eotf','wbmp','cms','levels'].includes(step))toast('✓ Done – press Next →','ok');}}},600);}
 function showPrompt(j){const pr=j.prompt;if($('modal').dataset.seq==pr.message&&$('modal').style.display=='flex')return;$('modal').dataset.seq=pr.message;$('modal').dataset.kind='prompt';
@@ -335,6 +369,7 @@ function movesBlock(step,res){const s=res.suggestion||{},mv=s.moves||[];if(!mv.l
  return `<h3>${G()?'Change these on the TV':'Suggested changes'}</h3>${main.map(card).join('')}${interp.length?`<details ${G()?'':'open'}><summary class="small">Also set ${interp.length} in-between point${interp.length>1?'s':''} (keeps the curve smooth)</summary>${interp.map(card).join('')}</details>`:''}
   <p>Now ${tip('ΔE')} <b>${f(res.metric)}</b> → expected after changes <b>${f(s.predicted)}</b></p>
   <button onclick="editValues()">My TV shows different numbers</button> <span class="small mut">Then press <b>✓ I made the changes – re-test</b> below.</span>`;}
+async function applyOnTv(){const r=LAST[CUR+':'+KEY];if(!r)return;toast('Setting the TV…');await api('/api/lgtv/apply',{step:CUR,key:KEY,moves:r.suggestion.moves});run();}
 async function applyRetest(){const r=LAST[CUR+':'+KEY];if(!r)return;await api('/api/apply',{step:CUR,key:KEY,moves:r.suggestion.moves});run();}
 function retestBlock(rt){if(!rt)return '';const better=rt.actual!=null&&rt.before!=null&&rt.actual<rt.before;
  return `<div class="verdict ${better?'v-ok':'v-warn'}"><div class="ic">${better?'↘':'↻'}</div><div><b>${better?'Better':'Not better yet'}: ${f(rt.before)} → ${f(rt.actual)}</b><div class="small">Expected ${f(rt.predicted)}. ${better?'':'No problem – Nitpick just learned how your TV responds and adjusts the next suggestion.'}</div></div></div>`;}
@@ -342,6 +377,10 @@ function rowsTable(rows){if(!rows||!rows.length)return '';return `<details ${X()
 function gauge(score,label,sub){const s=Math.max(0,Math.min(100,score||0)),a=Math.PI*(1-s/100),x=95+80*Math.cos(a),y=100-80*Math.sin(a),col=s>=85?'var(--ok)':s>=65?'var(--warn)':'var(--bad)';
  return `<div class="gauge"><svg viewBox="0 0 190 110" aria-hidden="true"><path d="M15 100 A80 80 0 0 1 175 100" fill="none" stroke="var(--line)" stroke-width="14" stroke-linecap="round"/><path d="M15 100 A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round"/></svg><div class="n">${score==null?'–':Math.round(score)}</div><div class="l">${label}</div><div class="small">${sub||''}</div></div>`;}
 const TECHNAME={woled:'WOLED OLED',qdoled:'QD-OLED',lcd_qd:'quantum-dot LCD',lcd_miniled:'mini-LED LCD',lcd:'LCD',other:'TV'};
+function abBlock(ab){if(!ab||!ab.length)return '';const big=Math.max(...ab.filter(a=>a.label!='No correction').map(a=>a.de),0);
+ return `<h3>How much the meter correction matters on your TV</h3><p class="small mut">The same white, read through other corrections instead of the one Nitpick applied. ΔE is the color difference; under about 1 is hard to see.</p>
+ <table><tr><th>Read with</th><th>White shift ΔE</th><th>Δxy</th><th>Brightness</th></tr>${ab.map(a=>`<tr><td>${esc(a.label)}</td><td>${f(a.de,2)}</td><td>${f(a.dxy,4)}</td><td>${a.dY_pct>=0?'+':''}${f(a.dY_pct,1)}%</td></tr>`).join('')}</table>
+ <p class="small">${big<0.5?'The other correction barely changes the reading here – either choice is fine.':big<2?'The choice of correction makes a visible difference here – keep the one Nitpick applied.':'The choice of correction matters a lot here – keep the one made for your panel type.'}</p>`;}
 const CHK={reference:['ok','✓✓','Reference'],good:['ok','✓','Good'],needs_work:['warn','⚠','Needs work']};
 function fixLabel(fx){return (STEPTXT[fx.step]||[fx.step])[0]+(fx.key!=null?' – '+fx.key+(fx.step=='wbmp'?'%':''):'');}
 function checklistBlock(cl){const all=cl.every(c=>c.status=='reference');
@@ -353,7 +392,7 @@ function renderResult(step,res){let h='';
    h+=`<div class="grid2">${gauge(a&&a.score,'Accuracy score',b?`before ${Math.round(b.score)} → after ${Math.round(a.score)}`:'')}${gauge(p.score,'Panel quality (lottery) '+tip('lottery'),p.reference_score!=null?`typical calibrated ${esc(TECHNAME[p.technology]||p.technology)}: ${Math.round(p.reference_score)}`:'')}</div>
    ${p.verdict?vbox(p.score>=p.reference_score+5?['ok','★','Your panel: '+p.verdict]:p.score<=p.reference_score-5?['warn','⚠','Your panel: '+p.verdict]:['ok','✓','Your panel: '+p.verdict]):''}
    ${(p.caveats||[]).map(c=>`<p class="small warn">ⓘ ${esc(c)}</p>`).join('')}
-   <p><button class="p big" onclick="window.open('/api/report','_blank')">Open full report</button> <button onclick="saveRep()">Save report</button> <button onclick="saveSess()">Save session</button> <button onclick="STATE=null;OBI=2;onboarding()">Calibrate another mode</button></p>`;}
+   <p><button class="p big" onclick="window.open('/api/report','_blank')">Open full report</button> <button onclick="saveRep()">Save report</button> <button onclick="saveSess()">Save session</button> <button onclick="STATE=null;OBI=2;onboarding()">Calibrate another mode</button>${STATE.lgtv&&STATE.lgtv.backup?' <button onclick="restoreTv()">Restore the TV’s original settings</button>':''}</p>`;}
   else h+=vbox(verdict(s.gray_de.avg),`Grayscale average ΔE ${f(s.gray_de.avg)} (worst ${f(s.gray_de.max)}), colors ${f(s.color_de.avg)}.`);
   if(res.checklist&&res.checklist.length)h+=checklistBlock(res.checklist);
   if(!G())h+=`<div class="kpis"><div><span>Gray ΔE avg ${tip('ΔE')}</span><b>${f(s.gray_de.avg)}</b></div><div><span>Gray ΔE max</span><b>${f(s.gray_de.max)}</b></div><div><span>Color ΔE avg</span><b>${f(s.color_de.avg)}</b></div>${s.avg_gamma?`<div><span>Avg gamma</span><b>${f(s.avg_gamma)}</b></div>`:''}${s.dITP?`<div><span>ΔITP avg</span><b>${f(s.dITP.avg,1)}</b></div>`:''}</div>`;
@@ -365,7 +404,7 @@ function renderResult(step,res){let h='';
   h+=`<details ${X()?'open':''}><summary class="small">Measured levels</summary><table><tr><th>Signal (nits)</th><th>Measured</th></tr>${res.points.map(p=>`<tr><td>${p[0]}</td><td>${f(p[1],0)}</td></tr>`).join('')}</table></details>`;
   setTimeout(getAdvice,50);}
  else if(step=='warmup'){h+=vbox(['ok','✓','Warm-up finished'],`Drift ${f(res.drift_pct,1)}%`);}
- else if(step=='metercheck'){h+=res.passed?vbox(['ok','✓','The meter is reading well'],`White ${f(res.white_nits,0)} nits, steady within ${f(res.spread_pct,2)}%, black ${f(res.black_nits,3)} nits.`)+`<button class="p big" onclick="nextStep()">Next →</button>`
+ else if(step=='metercheck'){h+=res.passed?vbox(['ok','✓','The meter is reading well'],`White ${f(res.white_nits,0)} nits, steady within ${f(res.spread_pct,2)}%, black ${f(res.black_nits,3)} nits.`)+abBlock(res.correction_ab)+`<button class="p big" onclick="nextStep()">Next →</button>`
    :res.problems.map(m=>vbox(['bad','✗','Fix this before measuring'],esc(m))).join('')+'<p class="small mut">Then press Measure again.</p>';}
  else{h+=retestBlock(res.retest);(res.messages||[]).forEach(m=>h+=`<p class="small warn">ⓘ ${esc(m)}</p>`);
   if(res.passed)h+=vbox(step=='eotf'?['ok','✓','Excellent – brightness curve on target']:verdict(res.metric),step=='eotf'?`Worst deviation ${f(res.metric)}`:`ΔE ${f(res.metric)}`)+`<button class="p big" onclick="nextStep()">Next →</button>`;
@@ -387,7 +426,8 @@ async function startLive(){await api('/api/live',{on:true});clearInterval(LIVE);
   <div class="kpis" style="margin-top:28px"><div><span>Brightness ${tip('nits')}</span><b>${f(d.Y,1)}</b> nits${d.target_nits?` <span class="small">(target ${d.target_nits})</span>`:''}</div><div><span>White error ${tip('ΔE')}</span><b>${f(d.de_white)}</b></div>${G()?'':`<div><span>CCT ${tip('CCT')}</span><b>${f(d.cct,0)} K</b></div><div><span>Duv ${tip('Duv')}</span><b>${f(d.duv,4)}</b></div>`}</div>
   ${d.moves.length&&!d.ready?movesLive(d):''}`;},700);if($('primary'))$('primary').innerHTML=primaryAction();}
 function movesLive(d){return `<h3>Try this</h3>${d.moves.map(m=>`<div class="move"><div></div><div><div class="what">${esc(m.label)}: ${m.from} → <b>${m.to}</b></div><div class="hint">${m.delta<0?'◀':'▶'} ${Math.abs(m.delta)}×</div><div class="crumbs">${m.path.split('→').map(x=>`<span>${esc(x.trim())}</span>`).join('')}</div></div><div class="delta">${m.delta>0?'+':''}${m.delta}</div></div>`).join('')}
- <p class="small mut">The reading updates by itself while you change the TV.</p><button onclick="applyLive()">I set these values</button>`;}
+ <p class="small mut">The reading updates by itself while you change the TV.</p>${STATE.lgtv?'<button class="p" onclick="applyLiveOnTv()">⚡ Set on TV</button> ':''}<button onclick="applyLive()">I set these values</button>`;}
+async function applyLiveOnTv(){if(LASTLIVE)await api('/api/lgtv/apply',{step:'adjust',moves:LASTLIVE.moves});}
 async function applyLive(){if(LASTLIVE)await api('/api/values',{values:Object.fromEntries(LASTLIVE.moves.map(m=>[m.cid,m.to]))});}
 async function stopLive(){if(!LIVE)return;clearInterval(LIVE);LIVE=null;if(STATE)await api('/api/live',{on:false}).catch(()=>{});if($('primary'))$('primary').innerHTML=primaryAction();}
 
@@ -401,6 +441,8 @@ async function saveValues(){const v={};document.querySelectorAll('#drawer input[
 async function editValues(){if(X())return openDrawer('expert');const r=LAST[CUR+':'+KEY];const mv=(r&&r.suggestion&&r.suggestion.moves)||[];const vals={};
  for(const m of mv){const v=prompt(`What does your TV show for “${m.label}” right now?`,m.from);if(v!==null&&v!=='')vals[m.cid]=+v;}if(Object.keys(vals).length){await api('/api/values',{values:vals});toast('Saved – press Measure','ok');}}
 async function saveRep(){const r=await api('/api/save_report',{});toast('Saved: '+r.saved,'ok');}
+async function setVerbose(on){const r=await api('/api/verbose',{on});INFO.verbose=r.verbose;toast(r.verbose?'Verbose logging on':'Verbose logging off','ok');}
+async function saveDiag(){const r=await api('/api/diagnostics',{});toast('Saved: '+r.saved,'ok');}
 async function saveSess(){const r=await api('/api/save',{});toast('Saved: '+r.saved,'ok');}
 document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.metaKey||e.ctrlKey)return;const k=e.key.toLowerCase();
  if(k=='escape'){closeModal();$('drawer').classList.remove('open');}

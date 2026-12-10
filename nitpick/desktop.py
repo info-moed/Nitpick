@@ -152,7 +152,11 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
         wm = _submenu(bar, "Window", [
             _item("Minimize", "performMiniaturize:", "m"), _item("Zoom", "performZoom:"),
         ])
-        hm = _submenu(bar, "Help", [_item("Show Log", "showLog:", target=self)])
+        from . import log as logmod
+        self.verbose_item = _item("Verbose Logging", "toggleVerbose:", target=self)
+        self.verbose_item.setState_(AppKit.NSControlStateValueOn if logmod.verbose() else AppKit.NSControlStateValueOff)
+        hm = _submenu(bar, "Help", [_item("Save Diagnostics…", "saveDiagnostics:", target=self),
+                                    _item("Show Log", "showLog:", target=self), self.verbose_item])
         AppKit.NSApp.setMainMenu_(bar)
         AppKit.NSApp.setWindowsMenu_(wm)
         AppKit.NSApp.setHelpMenu_(hm)
@@ -176,6 +180,15 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
     def openSessions_(self, sender):
         from .server import sessions_dir
         AppKit.NSWorkspace.sharedWorkspace().openURL_(Foundation.NSURL.fileURLWithPath_(str(sessions_dir())))
+
+    def saveDiagnostics_(self, sender):
+        path = self.app.diagnostics()  # then show it in Finder, ready to attach
+        AppKit.NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_([Foundation.NSURL.fileURLWithPath_(str(path))])
+
+    def toggleVerbose_(self, sender):
+        from . import log as logmod
+        logmod.set_verbose(not logmod.verbose())
+        sender.setState_(AppKit.NSControlStateValueOn if logmod.verbose() else AppKit.NSControlStateValueOff)
 
     def showLog_(self, sender):
         log = os.path.expanduser(f"~/Library/Logs/{APP_NAME}.log")
@@ -316,6 +329,14 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
         ok = a.runModal() == AppKit.NSAlertFirstButtonReturn
         handler(field.stringValue() if ok else None)
 
+    @objc.typedSelector(b"v@:@@@@?<v@?Z>")
+    def webView_runJavaScriptConfirmPanelWithMessage_initiatedByFrame_completionHandler_(self, wv, message, frame, handler):
+        a = AppKit.NSAlert.alloc().init()
+        a.setMessageText_(message)
+        a.addButtonWithTitle_("OK")
+        a.addButtonWithTitle_("Cancel")
+        handler(a.runModal() == AppKit.NSAlertFirstButtonReturn)
+
     # -- WKNavigationDelegate ------------------------------------------------
     @objc.typedSelector(b"v@:@@@?<v@?q>")  # block signature, so handler() can be called
     def webView_decidePolicyForNavigationAction_decisionHandler_(self, wv, action, handler):
@@ -370,6 +391,15 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
         self.app.job = saved
         self.tick_(None)
         out["keep_awake_ok"] = "Measuring the TV" in held and self.activity is None
+        try:  # LG network control's libraries must be inside the bundle too
+            import bscpylgtv  # noqa: F401
+            import sqlitedict  # noqa: F401
+            import websockets  # noqa: F401
+            from bscpylgtv import WebOsClient
+            out["lg_ok"] = all(callable(getattr(WebOsClient, n, None)) for n in ("connect", "set_settings"))
+        except Exception as e:  # noqa: BLE001
+            out["lg_ok"] = False
+            out["lg_error"] = str(e)
         if getattr(sys, "frozen", False):  # py2app: nothing may load from outside the bundle
             root = os.path.realpath(os.path.join(os.path.dirname(sys.executable), "..", ".."))
             leaks = sorted({os.path.realpath(f) for m in list(sys.modules.values())
@@ -389,7 +419,7 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
     def _selftest_done(self, res):
         ok = (res.get("status") == 200 and res.get("version") == __version__ and res.get("header")
               and (res.get("text") or 0) > 200 and res.get("tokenless") == 403 and res.get("snapshot")
-              and res.get("menus_ok") and res.get("keep_awake_ok") and not res.get("outside_bundle")
+              and res.get("menus_ok") and res.get("keep_awake_ok") and res.get("lg_ok") and not res.get("outside_bundle")
               and (not self.app.simulate or (res.get("baseline") == "done" and (res.get("report") or 0) > 2000)))
         res["ok"] = bool(ok)
         print("SELFTEST " + json.dumps(res), flush=True)

@@ -76,7 +76,7 @@ def _brief(res: dict | None) -> dict | None:
     keep = ("metric", "passed", "messages", "summary", "baseline", "checklist", "scores", "retest", "anchor", "point",
             "color", "errors", "peak", "clip", "behavior", "Y", "de_white", "cct", "duv", "bars", "target_nits",
             "lum_err_pct", "lum_note", "ready", "max_de", "max_lum_dev_pct", "items", "picture_mode", "notes",
-            "problems", "white_nits", "black_nits", "spread_pct")
+            "problems", "white_nits", "black_nits", "spread_pct", "correction_ab")
     out = {k: res[k] for k in keep if k in res}
     sug = res.get("suggestion") or ({"moves": res["moves"]} if "moves" in res else None)
     if sug:
@@ -98,6 +98,10 @@ def _job_report(job: dict) -> dict:
         out["result"] = _brief(job.get("result"))
     if job.get("state") == "error":
         out["error"] = job.get("error")
+        out["diagnostics"] = job.get("diagnostics")
+        out["next"] = "Nitpick stopped at this point. Read nitpick_log (problems_only) to see what failed."
+    if job.get("saved_to"):
+        out["saved_to_my_tvs"] = job["saved_to"]
     return out
 
 
@@ -129,7 +133,7 @@ def t_info(_):
 
 def t_start(a):
     body = {k: a[k] for k in ("tv_id", "mode", "year", "accuracy", "nits", "room", "pattern_source", "display_id",
-                              "correction", "display_type", "port", "resume") if a.get(k) is not None}
+                              "correction", "display_type", "port", "resume", "panel", "tv_name") if a.get(k) is not None}
     if "resume" not in body and not ("tv_id" in body and "mode" in body):
         raise ValueError("Give tv_id and mode (see nitpick_info), or resume with a saved session's name.")
     if "port" not in body and not _api("/api/info")["simulate"]:  # the meter, not a Bluetooth serial port
@@ -187,9 +191,30 @@ def t_apply(a):
         moves = [m for m in moves if m["cid"] in a["only"]]
     if not moves:
         return {"applied": [], "note": "Nothing to apply."}
-    _api("/api/apply", {"step": step, "key": key, "moves": moves})
-    return {"applied": [{"cid": m["cid"], "to": m["to"]} for m in moves],
+    _api("/api/lgtv/apply" if a.get("on_tv") else "/api/apply", {"step": step, "key": key, "moves": moves})
+    return {"applied": [{"cid": m["cid"], "to": m["to"]} for m in moves], "set_on_tv": bool(a.get("on_tv")),
             "next": "Re-run the same step to measure the result (nitpick_run_step)."}
+
+
+def t_tv_connect(a):
+    return _api("/api/lgtv/connect", {"host": a["host"]})
+
+
+def t_tv_restore(_):
+    return _api("/api/lgtv/restore", {})
+
+
+def t_tvs(_):
+    return _api("/api/tvs")
+
+
+def t_log(a):
+    q = f"?lines={int(a.get('lines', 200))}&problems={'1' if a.get('problems_only') else '0'}"
+    return _api("/api/log" + q)
+
+
+def t_verbose(a):
+    return _api("/api/verbose", {"on": bool(a.get("on", True))})
 
 
 def t_values(a):
@@ -200,6 +225,10 @@ def t_values(a):
 def t_stop(_):
     _api("/api/stop", {})
     return _wait(10)
+
+
+def t_diagnostics(_):
+    return _api("/api/diagnostics", {})
 
 
 def t_report(_):
@@ -215,6 +244,8 @@ TOOLS = {
                                        "taken from it). Returns the TV setup checklist the person must do on the TV "
                                        "first, and the available steps. Run metercheck before long measurements.",
                               {"resume": S, "tv_id": S, "mode": S,
+                               "tv_name": {"type": "string", "description": "the person's name for this TV, e.g. "
+                                           "\"Den room\"; the finished calibration is saved under it"},
                                "panel": {"type": "string", "description": "panel type id from nitpick_info panels (for the "
                                          "TV's brand), e.g. woled_tandem for an LG C6H; its meter correction is applied "
                                          "automatically"}, "year": {"type": "integer"},
@@ -239,11 +270,31 @@ TOOLS = {
                      {"wait_seconds": {"type": "number"}}),
     "nitpick_apply_suggestion": (t_apply, "Record that the person made the suggested TV changes for a step (all of them, "
                                           "or only the listed control ids). Then re-run the step to see predicted vs actual.",
-                                 {"step": S, "key": S, "only": {"type": "array", "items": S}}, ["step"]),
+                                 {"step": S, "key": S, "only": {"type": "array", "items": S},
+                                  "on_tv": {"type": "boolean", "description": "LG connected over the network: set the "
+                                            "values on the TV yourself instead of the person pressing the remote"}},
+                                 ["step"]),
+    "nitpick_log": (t_log, "Recent lines of Nitpick's log (home folder and account name removed): steps, errors "
+                           "with tracebacks, and with verbose logging every measurement, meter answer and request. "
+                           "Use after a failure to find out what went wrong.",
+                    {"lines": {"type": "integer"}, "problems_only": {"type": "boolean"}}),
+    "nitpick_set_verbose": (t_verbose, "Turn verbose logging on (or off) – before re-running a step that failed.",
+                            {"on": {"type": "boolean"}}),
+    "nitpick_my_tvs": (t_tvs, "The person's TVs by name (\"Den room\", \"Kitchen\" …): every saved calibration "
+                              "per picture mode with its date, scores, picture mode to select and all TV settings, and "
+                              "when each TV is due for a re-check.", {}),
+    "nitpick_tv_connect": (t_tv_connect, "LG TVs: connect over the home network (IP address from the TV's network "
+                                         "settings) so Nitpick can set picture values itself. The first time, the "
+                                         "person must choose Allow on the TV. Saves the TV's current values first.",
+                           {"host": S}, ["host"]),
+    "nitpick_tv_restore": (t_tv_restore, "LG TVs: put back the picture values the TV had before Nitpick changed them.", {}),
     "nitpick_set_values": (t_values, "Tell Nitpick what the TV's controls actually show (control id → value), e.g. when "
                                      "the person set something different from the suggestion.",
                            {"values": {"type": "object", "additionalProperties": {"type": "integer"}}}, ["values"]),
     "nitpick_stop": (t_stop, "Stop the running step (also one waiting for the person). Nothing half-measured is kept.", {}),
+    "nitpick_save_diagnostics": (t_diagnostics, "Save a diagnostics zip (log, session, the meter's raw output, "
+                                                "screens, corrections, last error; home folder and account name "
+                                                "removed) when something goes wrong, and return its path.", {}),
     "nitpick_save_report": (t_report, "Save the calibration report (HTML, before/after scores, final TV settings) and "
                                       "return its path.", {}),
 }

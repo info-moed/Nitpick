@@ -77,6 +77,10 @@ The live step is the one exception to learning: its readings keep arriving while
 
 Times are recomputed from your meter's real reading speed. Past about an hour, the meter correction and the panel's own stability limit accuracy more than extra readings do.
 
+## Setting the TV over the network (LG)
+
+On LG TVs the loop can run without the remote: Nitpick reads the TV's current values when it connects (so its model starts from what the TV really shows), writes each suggestion through LG's picture-settings interface, and measures again. Multipoint white balance is an array per channel; Nitpick changes only the points it means to and keeps the rest as the TV had them. A backup of every value it may touch is saved first. Details: [My TVs](my-tvs.md#let-nitpick-set-your-lg-tv).
+
 ## Privacy and safety
 
 The window talks to Nitpick's engine through a server on `127.0.0.1` only, and every request needs a secret the app creates at launch – web pages in your browser can't control it. Nothing listens on the network. Sessions, reports and autosaves stay in `~/Library/Application Support/Nitpick`.

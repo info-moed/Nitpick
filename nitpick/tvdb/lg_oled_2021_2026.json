@@ -85,10 +85,12 @@
     },
     "wbmp": {
       "family": "wbmp",
-      "label": "White Balance 20 Point IRE",
-      "path": "Advanced Settings → Color → White Balance → Method: 20 Point IRE → IRE {pt} → {ch}",
+      "label": "White Balance 22 Point IRE",
+      "path": "Advanced Settings → Color → White Balance → Method: 22 Point IRE → IRE {pt} → {ch}",
       "points": [
+        2.5,
         5,
+        7.5,
         10,
         15,
         20,
@@ -117,7 +119,9 @@
         "Green",
         "Blue"
       ],
-      "confidence": "moderate"
+      "confidence": "moderate",
+      "notes": "Positions as the TV itself reports them (whiteBalanceIre in LG's picture settings).",
+      "source": "https://github.com/chros73/bscpylgtv/tree/master/docs (available_settings_*.md: the TVs' own settings data)"
     },
     "cms": {
       "family": "cms_lch",
@@ -449,21 +453,20 @@
     },
     {
       "years": [
-        2023,
-        2024,
-        2025,
+        2022,
         2026
       ],
-      "note": "2/10/22 point IRE methods",
       "patch": {
         "controls": {
           "wbmp": {
-            "label": "White Balance 22 Point IRE",
-            "path": "Advanced Settings → Color → White Balance → Method: 22 Points IRE → Point {pt} → {ch}",
+            "label": "White Balance 24 Point IRE",
+            "path": "Advanced Settings → Color → White Balance → Method: 24 Point IRE → IRE {pt} → {ch}",
             "points": [
-              0,
-              2.5,
+              1,
+              2,
+              3,
               5,
+              7.5,
               10,
               15,
               20,
@@ -484,9 +487,9 @@
               95,
               100
             ],
-            "confidence": "low",
-            "notes": "LG lists 2, 10 and 22 point IRE methods on recent models; the exact 22 point positions here are unverified – edit them to match what your set shows.",
-            "source": "https://www.manualslib.com/manual/3154695/Lg-Pf610p-Aeu.html?page=97"
+            "confidence": "moderate",
+            "notes": "Positions as the TV itself reports them (whiteBalanceIre in LG's picture settings).",
+            "source": "https://github.com/chros73/bscpylgtv/tree/master/docs (available_settings_*.md: the TVs' own settings data)"
           }
         }
       }

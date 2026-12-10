@@ -37,6 +37,9 @@ scripts/build_app.sh               # dist/Nitpick.app – self-contained, drag t
 * **Mac app**: its own window, Dock icon and menus. **File › Demo Mode** runs everything against a virtual TV (no meter needed); **File › Save Session / Save Report**; open a report and use **File › Print…** to save it as a PDF. Nitpick plays a sound and bounces its Dock icon (with a **!** badge) whenever it needs you – move the meter, start a USB file – and when a long step finishes, so you can stay at the TV with the remote. While it measures, the Mac and the TV won't go to sleep. Every finished step is autosaved to `~/Library/Application Support/Nitpick/sessions/` (**File › Open Sessions Folder**).
 * **Stop** (button while measuring, or **File › Stop Measuring** ⌘.) ends a run – also one waiting for you to move the meter or start a file. Nothing half-measured is kept.
 * **Continue where you left off**: the first screen lists your recent sessions; pick one to restore its results, TV values and what Nitpick learned about your TV, and carry on at the next unfinished step.
+* **My TVs**: name each TV (Den room, Kitchen, Bedroom …). Every finished calibration is saved under that name – the picture mode to select, scores, checklist and every TV setting with its menu path, one per mode – and Nitpick tells you when each TV is due for a re-check (OLED ≈3 months after the first calibration, then every 6; LCD every 6, then yearly). **📺 My TVs** lists, renames and removes them.
+* **LG network control**: connect to an LG over your home network (equipment step) and **⚡ Set on TV & re-test** sets white balance (2-point and 22/24-point), color management, OLED Pixel Brightness, Brightness and Contrast for you, via [bscpylgtv](https://github.com/chros73/bscpylgtv). It reads the TV's values first, saves a backup, and **Restore the TV's original settings** puts them back.
+* **Troubleshooting**: Help › Verbose Logging logs every measurement, meter answer, request and TV write to `~/Library/Logs/Nitpick.log`. When a step fails, Nitpick stops right there and saves a diagnostics zip (home folder and account name removed); Help › Save Diagnostics makes one any time.
 * **Mac only**: the wizard is served on 127.0.0.1 only and every request needs a secret the app gets at launch, so web pages in your browser can't control it. `python -m nitpick --browser` still opens it in a browser tab.
 * **Help**: ⓘ buttons explain ΔE, nits, gamma, D65, CCSS…; color is never the only signal (✓ ⚠ ✗); A+/A− text size; dark mode follows macOS.
 
@@ -50,7 +53,7 @@ Register it in your MCP client as a stdio server – command `/Applications/Nitp
 "nitpick": {"command": "/Applications/Nitpick.app/Contents/MacOS/Nitpick", "args": ["--mcp"]}
 ```
 
-(Use the path where Nitpick.app actually is; from source: `.venv/bin/python -m nitpick --mcp`.) Tools: `nitpick_info`, `nitpick_start_session`, `nitpick_status`, `nitpick_run_step`, `nitpick_continue` (after moving the meter / starting a USB file), `nitpick_wait`, `nitpick_stop`, `nitpick_apply_suggestion`, `nitpick_set_values`, `nitpick_save_report`. The app writes its local address and per-launch secret to `~/Library/Application Support/Nitpick/connection.json`, readable only by you; nothing listens on the network.
+(Use the path where Nitpick.app actually is; from source: `.venv/bin/python -m nitpick --mcp`.) Tools: `nitpick_info`, `nitpick_start_session`, `nitpick_status`, `nitpick_run_step`, `nitpick_continue` (after moving the meter / starting a USB file), `nitpick_wait`, `nitpick_stop`, `nitpick_apply_suggestion`, `nitpick_set_values`, `nitpick_save_report`, `nitpick_my_tvs`, `nitpick_tv_connect`, `nitpick_tv_restore`, `nitpick_log`, `nitpick_set_verbose`, `nitpick_save_diagnostics`. The app writes its local address and per-launch secret to `~/Library/Application Support/Nitpick/connection.json`, readable only by you; nothing listens on the network.
 
 ## 2. Install and verify ArgyllCMS + the meter
 
@@ -184,6 +187,9 @@ Colorimetry (ΔE2000, Lab, CCT, locus ΔE, ICtCp/ΔITP, PQ) comes from DisplayCA
 nitpick/
   app.py            entry point (AppKit main loop + local web server)
   mcp.py            MCP server (stdio) that drives the open app: `Nitpick --mcp`
+  lgtv.py           LG network control (bscpylgtv): read, set and restore picture settings
+  library.py        My TVs: saved calibrations per named TV, re-check reminders
+  log.py            logging: Nitpick.log, verbose switch, recent lines for diagnostics and MCP
   desktop.py        native window (WKWebView), menus, keep-awake, sound/Dock alerts, --selftest
   server.py         JSON API + UI (127.0.0.1:8765, secret-token protected)
   workflow.py       session, steps, accuracy profiles, measurement policy, re-test loop
@@ -199,7 +205,7 @@ nitpick/
   tvdb/             TV profiles + schema
   report.py         HTML report with SVG charts
 macos/              py2app build (setup.py, entry point, icon drawing)
-tests/              70 tests incl. closed-loop calibration against a simulated TV
+tests/              82 tests incl. closed-loop calibration against a simulated TV
 ```
 
 ## 9. Status and limits (read this)

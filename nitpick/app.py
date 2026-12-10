@@ -25,8 +25,14 @@ def main(argv=None):
     # Finder launches apps with a bare PATH; spotread, ffmpeg, dovi_tool… live in Homebrew
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "/usr/bin:/bin")
 
+    from . import __version__
+    from . import log as logmod
     from .mcp import write_connection
     from .server import App, serve
+    logmod.setup()
+    import platform
+    logmod.log.info("Nitpick %s starting (macOS %s, %s)%s", __version__, platform.mac_ver()[0], platform.machine(),
+                    ", demo mode" if a.simulate else "")
 
     mac = sys.platform == "darwin"
     if mac:

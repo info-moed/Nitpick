@@ -1,0 +1,112 @@
+"""My TVs: every finished calibration saved under the TV's name ("Den room", "Kitchen" …), with all its settings,
+and a reminder when it's time to re-check. Stored in ~/Library/Application Support/Nitpick/tvs.json.
+
+Re-check intervals are rules of thumb, not a standard: panels drift most in their first few hundred hours, and
+OLEDs drift more than LCDs. A re-check is just the final check: if it still passes, nothing needs changing.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+
+from .targets import MODE_LABELS
+from .tvdb import user_dir
+
+DAY = 86400
+RECHECK_DAYS = {"oled": (90, 182), "lcd": (182, 365)}   # (after the first calibration, after later ones)
+SOON_DAYS = 14
+
+
+def path():
+    return user_dir().parent / "tvs.json"
+
+
+def load() -> dict:
+    try:
+        return json.loads(path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"tvs": []}
+
+
+def save(lib: dict):
+    """Write to a temporary file first, so a crash mid-write can't destroy the library."""
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(lib, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def find(lib: dict, name: str):
+    return next((t for t in lib["tvs"] if t["name"].strip().lower() == name.strip().lower()), None)
+
+
+def status(tv: dict, now: float | None = None) -> dict:
+    """When this TV should be re-checked, from its latest calibration and its panel type."""
+    cals = tv.get("calibrations") or []
+    if not cals:
+        return {"state": "none"}
+    now = now or time.time()
+    last = max(c["date"] for c in cals)
+    oled = tv.get("display_tech") in ("woled", "qdoled")
+    first, later = RECHECK_DAYS["oled" if oled else "lcd"]
+    due = last + (first if len({c["date"] for c in cals}) == 1 else later) * DAY
+    days = (due - now) / DAY
+    return {"state": "due" if days <= 0 else "soon" if days <= SOON_DAYS else "ok", "last": last, "next": due,
+            "days_left": int(days)}
+
+
+def summary(now: float | None = None) -> list:
+    return [{**t, "status": status(t, now)} for t in load()["tvs"]]
+
+
+def record(session, name: str, model: str | None = None, correction: str | None = None,
+           report: str | None = None) -> dict:
+    """Save a finished calibration under the TV's name (created on first use). Returns the TV entry."""
+    lib = load()
+    name = name.strip() or f"{session.profile.data.get('brand', '')} TV".strip()
+    tv = find(lib, name)
+    if tv is None:
+        tv = {"id": uuid.uuid4().hex[:12], "name": name, "created": time.time(), "calibrations": []}
+        lib["tvs"].append(tv)
+    p = session.profile
+    tv.update(profile=p.id, profile_name=p.name, brand=p.data.get("brand"), year=p.year, panel=session.s.panel,
+              display_tech=p.data.get("display_tech"), model=model or tv.get("model"))
+    final = session.snapshots.get("final") or {}
+    sc = session.scores()
+    acc_b, acc_a, panel = sc.get("accuracy_before") or {}, sc.get("accuracy_after") or {}, sc.get("panel") or {}
+    tv["calibrations"].append({
+        "date": time.time(), "mode": session.s.mode, "mode_label": MODE_LABELS.get(session.s.mode, session.s.mode),
+        "picture_mode": p.mode(session.s.mode).get("picture_mode"), "accuracy": session.s.accuracy,
+        "score_before": acc_b.get("score"), "score_after": acc_a.get("score"), "panel_score": panel.get("score"),
+        "checklist": [{"area": c["area"], "status": c["status"], "worst": c["worst"]}
+                      for c in (session.final_checklist(final) if final.get("rows") else [])],
+        "white_nits": session.Lw, "hdr_peak": session.hdr_peak, "correction": correction, "report": report,
+        "settings": [{"cid": c.cid, "label": c.label, "path": c.path, "value": session.values[c.cid],
+                      "changed": session.values[c.cid] != c.default} for c in session.controls.values()],
+    })
+    save(lib)
+    return tv
+
+
+def rename(tv_id: str, name: str) -> dict:
+    lib = load()
+    tv = next((t for t in lib["tvs"] if t["id"] == tv_id), None)
+    if tv is None:
+        raise KeyError("No such TV")
+    if not name.strip():
+        raise ValueError("A TV needs a name")
+    other = find(lib, name)
+    if other and other is not tv:
+        raise ValueError(f"There is already a TV called {other['name']}")
+    tv["name"] = name.strip()
+    save(lib)
+    return tv
+
+
+def delete(tv_id: str):
+    lib = load()
+    lib["tvs"] = [t for t in lib["tvs"] if t["id"] != tv_id]
+    save(lib)

@@ -1,0 +1,147 @@
+"""LG webOS network control: read and set the picture settings Nitpick adjusts, instead of pressing the remote.
+
+Talks to the TV through bscpylgtv (MIT, github.com/chros73/bscpylgtv), the library calibration tools use for LG
+TVs. The first connection shows a pairing prompt on the TV; the key is kept in
+~/Library/Application Support/Nitpick/lgtv.sqlite. Changes apply to the TV's current picture mode and input.
+The values found when connecting are saved first, so Restore can put them back.
+
+Setting names and the multipoint positions per year come from LG's own picture-settings data as documented in
+bscpylgtv (docs/available_settings_*.md): 22 points (2.5 … 100 IRE) on 2020, 2021 and 2023–2025, 24 points
+(1, 2, 3, 5 … 100 IRE) on 2022 and 2026. Single values are sent as strings, multipoint values as integer arrays,
+the way bscpylgtv's own presets do.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+from .log import log
+
+P22 = [2.5, 5, 7.5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+P24 = [1, 2, 3, 5, 7.5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+CHANNEL = {"r": "Red", "g": "Green", "b": "Blue"}
+CMS_KEY = {"lum": "Luminance", "sat": "Saturation", "hue": "Hue"}   # LG's menu calls Hue "Tint"
+SCALAR = {"backlight": "backlight", "black_level": "brightness", "contrast": "contrast",
+          **{f"wb2.{c}_{k}": f"whiteBalance{CHANNEL[c]}{k.title()}" for c in "rgb" for k in ("gain", "offset")}}
+
+
+def points(year: int | None) -> list:
+    return P24 if year in (2022, 2026) else P22
+
+
+def setting_for(cid: str, year: int | None):
+    """Nitpick control id → (LG setting name, index in its multipoint array or None). None if not settable."""
+    if cid in SCALAR:
+        return SCALAR[cid], None
+    if cid.startswith("cms."):
+        _, color, ch = cid.split(".")
+        return (f"colorManagement{CMS_KEY[ch]}{color.title()}", None) if ch in CMS_KEY else None
+    if cid.startswith("wbmp."):
+        pt, ch = cid[len("wbmp."):].rsplit(".", 1)   # wbmp.2.5.r → "2.5", "r"
+        pts = points(year)
+        if ch in CHANNEL and float(pt) in pts:
+            return f"whiteBalance{CHANNEL[ch]}", pts.index(float(pt))
+    return None
+
+
+def keys_for(cids, year) -> list:
+    return sorted({s[0] for c in cids if (s := setting_for(c, year))})
+
+
+def values_from(settings: dict, cids, year) -> dict:
+    """LG picture settings → Nitpick control values."""
+    out = {}
+    for cid in cids:
+        s = setting_for(cid, year)
+        if not s or s[0] not in settings:
+            continue
+        v = settings[s[0]]
+        try:
+            out[cid] = int(float(v[s[1]] if s[1] is not None else v))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def settings_from(values: dict, current: dict, year) -> dict:
+    """Nitpick control values → the LG settings to send. Multipoint arrays start from the TV's current ones."""
+    out = {}
+    for cid, v in values.items():
+        s = setting_for(cid, year)
+        if not s:
+            continue
+        name, idx = s
+        if idx is None:
+            out[name] = str(int(v))
+        else:
+            arr = out.get(name) or [int(x) for x in current.get(name, [0] * len(points(year)))]
+            arr[idx] = int(v)
+            out[name] = arr
+    if any(k.startswith("whiteBalance") and isinstance(v, list) for k, v in out.items()):
+        out["whiteBalanceMethod"] = str(len(points(year)))   # show the multipoint menu, as you would by hand
+    elif any(k.endswith(("Gain", "Offset")) and k.startswith("whiteBalance") for k in out):
+        out["whiteBalanceMethod"] = "2"
+    return out
+
+
+class LGTV:
+    """One LG TV. Each call opens a connection, does its work and closes it (a second or so)."""
+
+    def __init__(self, host: str, year: int | None, key_file: Path, timeout: float = 60):
+        self.host, self.year, self.key_file, self.timeout = host, year, Path(key_file), timeout
+        self.model = None
+
+    async def _with_client(self, work):
+        from bscpylgtv import WebOsClient   # only needed for LG network control
+        self.key_file.parent.mkdir(parents=True, exist_ok=True)
+        client = await WebOsClient.create(self.host, key_file_path=str(self.key_file), states=[], ping_interval=None)
+        await asyncio.wait_for(client.connect(), self.timeout)   # first time: waits for "Allow" on the TV
+        try:
+            return await work(client)
+        finally:
+            await client.disconnect()
+
+    def _run(self, work):
+        return asyncio.run(self._with_client(work))
+
+    def connect(self) -> dict:
+        async def work(c):
+            info = await c.get_system_info()
+            return info or {}
+        info = self._run(work)
+        self.model = info.get("modelName") or "LG TV"
+        log.info("LG TV at %s connected: %s", self.host, self.model)
+        return {"model": self.model}
+
+    def read_settings(self, keys) -> dict:
+        async def work(c):
+            return await c.get_picture_settings(keys=list(keys))
+        return self._run(work) or {}
+
+    def write_settings(self, settings: dict):
+        log.info("LG %s: setting %s", self.host, json.dumps(settings)[:2000])
+        if settings:
+            self._run(lambda c: c.set_settings(category="picture", settings=settings))
+
+    # -- Nitpick values ------------------------------------------------------
+    def read(self, cids) -> dict:
+        return values_from(self.read_settings(keys_for(cids, self.year)), cids, self.year)
+
+    def write(self, values: dict):
+        arrays = {s[0] for c in values if (s := setting_for(c, self.year)) and s[1] is not None}
+        current = self.read_settings(sorted(arrays)) if arrays else {}
+        self.write_settings(settings_from(values, current, self.year))
+
+    def backup(self, cids, folder: Path) -> Path:
+        """Save the TV's current values of everything Nitpick may change (plus the white balance method)."""
+        keys = keys_for(cids, self.year) + ["whiteBalanceMethod"]
+        data = {"host": self.host, "model": self.model, "year": self.year, "t": time.time(),
+                "settings": self.read_settings(keys)}
+        p = Path(folder) / time.strftime("lgtv-backup-%Y%m%d-%H%M%S.json")
+        p.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        return p
+
+    def restore(self, backup: Path):
+        self.write_settings(json.loads(Path(backup).read_text(encoding="utf-8"))["settings"])

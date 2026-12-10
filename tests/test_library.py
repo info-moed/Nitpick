@@ -1,0 +1,74 @@
+"""My TVs: finished calibrations saved under the TV's name with every setting, and re-check reminders."""
+import time
+
+import pytest
+
+from nitpick import library
+from nitpick.library import DAY
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    from nitpick.server import App
+    monkeypatch.setenv("HOME", str(tmp_path))
+    return App(simulate=True)
+
+
+def finish(app, mode="sdr_movie", name="Den room", **extra):
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": mode, "accuracy": "quick",
+                       "panel": "woled_tandem", "tv_name": name, **extra})
+    for step in ("baseline", "verify"):
+        app.run_job(step)
+        for _ in range(600):
+            if app.job["state"] != "running":
+                break
+            time.sleep(0.05)
+        assert app.job["state"] == "done", app.job.get("error")
+    return app.job
+
+
+def test_finishing_saves_every_setting_under_the_tv_name(app):
+    job = finish(app)
+    assert job["saved_to"] == "Den room"
+    [tv] = library.summary()
+    assert tv["name"] == "Den room" and tv["year"] == 2026 and tv["panel"] == "woled_tandem"
+    [cal] = tv["calibrations"]
+    assert cal["mode"] == "sdr_movie" and cal["picture_mode"] and cal["score_after"] is not None
+    assert len(cal["settings"]) == len(app.session.controls)                    # all of them, with menu paths
+    assert all(s["path"] for s in cal["settings"]) and cal["report"].endswith(".html")
+    assert {c["area"] for c in cal["checklist"]} >= {"Grays (white balance)", "Colors"}
+    assert tv["status"]["state"] == "ok"
+
+    finish(app, mode="hdr10_game", name="den ROOM")                             # same TV, any capitalization
+    [tv] = library.summary()
+    assert sorted(c["mode"] for c in tv["calibrations"]) == ["hdr10_game", "sdr_movie"]
+    finish(app, name="Kitchen")
+    assert sorted(t["name"] for t in library.summary()) == ["Den room", "Kitchen"]
+
+
+def test_recheck_reminders_follow_panel_type_and_history():
+    t0 = 1_800_000_000
+    oled = {"display_tech": "woled", "calibrations": [{"date": t0}]}
+    assert library.status(oled, t0 + 30 * DAY)["state"] == "ok"
+    assert library.status(oled, t0 + 80 * DAY)["state"] == "soon"                # within two weeks of 90 days
+    assert library.status(oled, t0 + 91 * DAY)["state"] == "due"                 # new OLED: re-check at ~3 months
+    oled["calibrations"].append({"date": t0 + 91 * DAY})
+    assert library.status(oled, t0 + 200 * DAY)["state"] == "ok"                 # after that every ~6 months
+    assert library.status(oled, t0 + 274 * DAY)["state"] == "due"
+    lcd = {"display_tech": "lcd_miniled", "calibrations": [{"date": t0}]}
+    assert library.status(lcd, t0 + 150 * DAY)["state"] == "ok"                  # LCDs drift less
+    assert library.status(lcd, t0 + 183 * DAY)["state"] == "due"
+    assert library.status({"calibrations": []})["state"] == "none"
+
+
+def test_rename_and_remove(app):
+    finish(app)
+    finish(app, name="Kitchen")
+    den = next(t for t in library.summary() if t["name"] == "Den room")
+    with pytest.raises(ValueError, match="already a TV called"):
+        library.rename(den["id"], "kitchen")
+    library.rename(den["id"], "Basement")
+    assert sorted(t["name"] for t in library.summary()) == ["Basement", "Kitchen"]
+    library.delete(den["id"])
+    assert [t["name"] for t in library.summary()] == ["Kitchen"]
+    assert not library.path().with_suffix(".tmp").exists()                       # written via a temporary file

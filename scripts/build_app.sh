@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 PY="$ROOT/.venv/bin/python"
 [ -x "$PY" ] || { echo "Run scripts/setup_macos.sh first" >&2; exit 1; }
-"$PY" -m pip install -q "py2app>=0.28" "pyobjc-framework-WebKit>=10"
+"$PY" -m pip install -q "py2app>=0.28" "pyobjc-framework-WebKit>=10" "bscpylgtv==0.5.5"
 
 echo "==> Icon"
 "$PY" macos/make_icon.py build >/dev/null

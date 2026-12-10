@@ -1,6 +1,6 @@
 ---
 title: MCP server
-nav_order: 5
+nav_order: 6
 ---
 
 # Drive Nitpick from an MCP client

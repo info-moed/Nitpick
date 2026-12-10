@@ -123,6 +123,12 @@ def test_a_sleeping_tv_does_not_block_a_new_session(app, monkeypatch):
     assert app.session.s.mode == "sdr_game"
 
 
+def test_a_tv_with_the_other_point_layout_is_refused_not_written_off_by_one(app):
+    FakeLGTV.tv.update({f"whiteBalance{c}": [0] * 22 for c in ("Red", "Green", "Blue")})   # a 22-point set
+    with pytest.raises(RuntimeError, match="22 white balance points, but the LG 2026 profile has 24"):
+        app.lgtv_connect("192.168.1.40")
+
+
 def test_set_on_tv_needs_a_connection(app):
     with pytest.raises(RuntimeError, match="Not connected"):
         app.lgtv_apply("wb2", [{"cid": "wb2.r_gain", "to": 1}])

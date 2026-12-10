@@ -16,9 +16,9 @@ CMS_COLORS = ["red", "green", "blue", "cyan", "magenta", "yellow"]
 
 
 class VirtualTV:
-    def __init__(self, hdr: bool = False, seed: int = 0):
+    def __init__(self, hdr: bool = False, seed: int = 0, oled: bool = False):
         rng = np.random.default_rng(seed)
-        self.hdr = hdr
+        self.hdr, self.oled = hdr, oled
         base = "p3d65" if hdr else "rec709"
         prim = cm.gamut_primaries_xy(base)
         # factory gamut error
@@ -95,15 +95,15 @@ class VirtualTV:
             nits = np.where(nits > knee, knee + (self.peak_hdr - knee) * np.tanh((nits - knee) / (self.peak_hdr - knee)), nits)
             lin = nits * self.channel_mult
             lin = self._cms(sig, lin / 100.0) * 100.0
-            black = 0.02
+            black = 0.0001 if self.oled else 0.02
             return self.M_native @ lin + cm.xy_to_XYZ(0.30, 0.31, black)
         Lw = 9.0 * self.controls["backlight"] + 30.0           # cd/m^2 at 100% with neutral settings
         gamma = self.native_gamma - 0.07 * self.controls["gamma"]
         lin = self.channel_mult * np.power(d, gamma)
-        lin = lin + self.low_end_bias * np.exp(-d * 25)          # low-end tint
+        lin = lin + self.low_end_bias * np.exp(-d * 25) * ((d > 0) if self.oled else 1)   # low-end tint; OLED black is off
         lin = np.clip(lin, 0, 1.08)
         lin = self._cms(sig, lin)
-        black = Lw * 0.00035 + 0.0007 * max(self.controls["black_level"], 0)
+        black = (0.0001 if self.oled else Lw * 0.00035) + 0.0007 * max(self.controls["black_level"], 0)
         x, y = getattr(self, "pos", (0.5, 0.5))
         r2 = (x - 0.5) ** 2 + (y - 0.5) ** 2
         vign = 1 - 0.25 * r2 * 2            # up to ~12% darker in corners

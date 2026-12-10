@@ -3,7 +3,11 @@ import os
 import sys
 
 if "--selftest" not in sys.argv and not sys.stderr.isatty():
-    log = open(os.path.expanduser("~/Library/Logs/Nitpick.log"), "a", buffering=1, encoding="utf-8")
+    path = os.path.expanduser("~/Library/Logs/Nitpick.log")
+    os.makedirs(os.path.dirname(path), exist_ok=True)   # a brand-new account may not have it yet
+    if os.path.exists(path) and os.path.getsize(path) > 20_000_000:   # verbose logs add up: keep one old file
+        os.replace(path, path + ".old")
+    log = open(path, "a", buffering=1, encoding="utf-8")
     sys.stderr = log
     if "--mcp" not in sys.argv:  # with --mcp, stdout is the MCP channel
         sys.stdout = log

@@ -50,7 +50,7 @@ def _api(path: str, body=None, timeout: float = 120):
         conn = json.loads(connection_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise NotRunning("Nitpick isn't open. Open Nitpick.app, then try again.") from None
-    url = f"http://127.0.0.1:{conn['port']}{path}?t={quote(conn['token'])}"
+    url = f"http://127.0.0.1:{conn['port']}{path}{'&' if '?' in path else '?'}t={quote(conn['token'])}"
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="GET" if body is None else "POST",
                                  headers={"Content-Type": "application/json"})

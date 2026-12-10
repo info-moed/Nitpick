@@ -59,6 +59,19 @@ def test_recheck_reminders_follow_panel_type_and_history():
     assert library.status(lcd, t0 + 150 * DAY)["state"] == "ok"                  # LCDs drift less
     assert library.status(lcd, t0 + 183 * DAY)["state"] == "due"
     assert library.status({"calibrations": []})["state"] == "none"
+    evening = {"display_tech": "woled", "calibrations": [{"date": t0}, {"date": t0 + 3600}]}   # SDR then HDR
+    assert library.status(evening, t0 + 91 * DAY)["state"] == "due"              # still the 3-month break-in check
+
+
+def test_recheck_starts_from_the_saved_settings_not_the_defaults(app):
+    finish(app)
+    saved = {s["cid"]: s["value"] for s in library.summary()[0]["calibrations"][0]["settings"]}
+    app.session.set_values({"wb2.r_gain": -7, "wbmp.20.b": 4})   # as if the person had calibrated these
+    library.record(app.session, "Den room")
+    finish(app)                                                  # Re-check this mode: a new session, final check only
+    cals = library.summary()[0]["calibrations"]
+    last = {s["cid"]: s["value"] for s in cals[-1]["settings"]}
+    assert last["wb2.r_gain"] == -7 and last["wbmp.20.b"] == 4 and last != saved
 
 
 def test_rename_and_remove(app):

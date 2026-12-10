@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import threading
 import time
 import traceback
@@ -165,9 +164,16 @@ class App:
             if name.startswith("autosave-"):  # keep autosaving into the same file
                 self.session_started = name[len("autosave-"):]
         self.session.wait_user = self._wait_user
+        self.lgtv_backup = None   # back up again: this session may be another picture mode
+        if not saved and self.tv_name:  # the TV still holds what My TVs saved for this mode
+            known = library.last_settings(self.tv_name, mode)
+            self.session.set_values({c: v for c, v in known.items() if c in self.session.controls})
         if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
             self.lgtv.year = prof.year
-            self.session.set_values(self.lgtv.read(self.session.controls))
+            try:
+                self.session.set_values(self.lgtv.read(self.session.controls))
+            except Exception as e:  # noqa: BLE001 – TV asleep or off the network: the remote still works
+                log.warning("could not read the LG TV (%s); starting from the saved values", e)
         if not self.simulate and st.panel:  # the meter check's A/B: the chosen correction against the alternatives
             self.session.ab_corrections = comparison_corrections(st.panel, self.correction, find_corrections(),
                                                                  prof.year, prof.data.get("brand"))
@@ -275,14 +281,14 @@ class App:
                          res.get("passed") if isinstance(res, dict) else None)
                 try:  # long runs: keep every finished step on disk in case the Mac or meter dies later
                     s.save(str(sessions_dir() / f"autosave-{self.session_started}.json"))
-                except Exception as e:  # noqa: BLE001
-                    print(f"autosave failed: {e}", file=sys.stderr)
+                except Exception:  # noqa: BLE001
+                    log.exception("autosave failed")
                 saved = None
                 if step == "verify":  # finished: file it under the TV's name with every setting
                     try:
                         saved = self.save_to_library()
-                    except Exception as e:  # noqa: BLE001  – the calibration itself is done; don't fail it
-                        print(f"saving to My TVs failed: {e}", file=sys.stderr)
+                    except Exception:  # noqa: BLE001  – the calibration itself is done; don't fail it
+                        log.exception("saving to My TVs failed")
                 self.job.update(state="done", result=_jsonable(res), saved_to=saved)  # last: callers see it all
             except Stopped:
                 log.info("step %s stopped by the person", step)
@@ -344,7 +350,7 @@ class App:
     def lgtv_restore(self) -> dict:
         if not (self.lgtv and self.lgtv_backup):
             raise RuntimeError("Nothing to restore: Nitpick hasn't changed this TV.")
-        self.lgtv.restore(self.lgtv_backup)
+        self.lgtv.restore(self.lgtv_backup)   # raises if the TV now shows another picture mode
         if self.session:
             self.session.set_values(self.lgtv.read(self.session.controls))
         return {"restored": str(self.lgtv_backup)}
@@ -352,13 +358,9 @@ class App:
     def diagnostics(self) -> Path:
         """One zip to send when something goes wrong: log, session, the meter's raw output, screens, corrections,
         the last error. Home folder and account name are replaced, so it can be shared."""
-        import getpass
         import platform
         import zipfile
-        home, user = str(Path.home()), getpass.getuser()
-
-        def scrub(text: str) -> str:
-            return text.replace(home, "~").replace(user, "user")
+        scrub, home = logmod.scrub, str(Path.home())
         about = {"nitpick": __version__, "macos": platform.mac_ver()[0], "machine": platform.machine(),
                  "python": platform.python_version(), "simulate": self.simulate, "spotread": find_spotread(),
                  "correction": getattr(self, "correction", None), "source": getattr(self, "source", None),
@@ -583,7 +585,7 @@ def serve(app: App, port: int = 8765, open_browser: bool = True, token: str | No
     t.start()
     url = f"http://127.0.0.1:{app.port}/" + (f"?t={token}" if token else "")
     app.url = url
-    print(f"Nitpick running at {url}", file=sys.stderr)
+    log.info("Nitpick running at http://127.0.0.1:%s/", app.port)   # not the URL: it holds the launch secret
     if open_browser and not os.environ.get("TVCAL_NO_BROWSER"):
         import webbrowser
         webbrowser.open(url)

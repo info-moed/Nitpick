@@ -3,7 +3,7 @@
 Everything goes to stderr – in the app that is ~/Library/Logs/Nitpick.log – and into a ring of recent lines that
 the window, Save Diagnostics and an MCP client (nitpick_log) can read. Verbose logging adds every measurement,
 every meter exchange and every request; it is a switch, remembered between launches. Home folder and account name
-are replaced in what is handed out, so the lines can be shared.
+and the launch secret are replaced in what is handed out, so the lines can be shared.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import collections
 import getpass
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -69,6 +70,8 @@ def setup(stream=None):
 
 
 def scrub(text: str) -> str:
+    """Safe to share: no home folder, account name or launch secret (?t=…)."""
+    text = re.sub(r"([?&]t=)[\w-]+", r"\1…", text)
     return text.replace(str(Path.home()), "~").replace(getpass.getuser(), "user")
 
 

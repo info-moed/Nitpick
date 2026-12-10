@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import uuid
 
@@ -17,6 +18,8 @@ from .tvdb import user_dir
 DAY = 86400
 RECHECK_DAYS = {"oled": (90, 182), "lcd": (182, 365)}   # (after the first calibration, after later ones)
 SOON_DAYS = 14
+FIRST_ROUND_DAYS = 30   # calibrations this close to the first one count as the first round
+_lock = threading.Lock()   # load → change → save, one at a time (a rename can land while a check finishes)
 
 
 def path():
@@ -49,10 +52,10 @@ def status(tv: dict, now: float | None = None) -> dict:
     if not cals:
         return {"state": "none"}
     now = now or time.time()
-    last = max(c["date"] for c in cals)
+    first_cal, last = min(c["date"] for c in cals), max(c["date"] for c in cals)
     oled = tv.get("display_tech") in ("woled", "qdoled")
     first, later = RECHECK_DAYS["oled" if oled else "lcd"]
-    due = last + (first if len({c["date"] for c in cals}) == 1 else later) * DAY
+    due = last + (first if last - first_cal <= FIRST_ROUND_DAYS * DAY else later) * DAY
     days = (due - now) / DAY
     return {"state": "due" if days <= 0 else "soon" if days <= SOON_DAYS else "ok", "last": last, "next": due,
             "days_left": int(days)}
@@ -62,10 +65,21 @@ def summary(now: float | None = None) -> list:
     return [{**t, "status": status(t, now)} for t in load()["tvs"]]
 
 
+def last_settings(name: str, mode: str) -> dict:
+    """The values the TV was left with by its latest calibration of this mode: {control id: value}."""
+    tv = find(load(), name) if name.strip() else None
+    cals = [c for c in (tv or {}).get("calibrations", []) if c["mode"] == mode]
+    return {s["cid"]: s["value"] for s in max(cals, key=lambda c: c["date"])["settings"]} if cals else {}
+
+
 def record(session, name: str, model: str | None = None, correction: str | None = None,
            report: str | None = None) -> dict:
     """Save a finished calibration under the TV's name (created on first use). Returns the TV entry."""
-    lib = load()
+    with _lock:
+        return _record(load(), session, name, model, correction, report)
+
+
+def _record(lib, session, name, model, correction, report) -> dict:
     name = name.strip() or f"{session.profile.data.get('brand', '')} TV".strip()
     tv = find(lib, name)
     if tv is None:
@@ -92,7 +106,11 @@ def record(session, name: str, model: str | None = None, correction: str | None 
 
 
 def rename(tv_id: str, name: str) -> dict:
-    lib = load()
+    with _lock:
+        return _rename(load(), tv_id, name)
+
+
+def _rename(lib, tv_id, name) -> dict:
     tv = next((t for t in lib["tvs"] if t["id"] == tv_id), None)
     if tv is None:
         raise KeyError("No such TV")
@@ -107,6 +125,7 @@ def rename(tv_id: str, name: str) -> dict:
 
 
 def delete(tv_id: str):
-    lib = load()
-    lib["tvs"] = [t for t in lib["tvs"] if t["id"] != tv_id]
-    save(lib)
+    with _lock:
+        lib = load()
+        lib["tvs"] = [t for t in lib["tvs"] if t["id"] != tv_id]
+        save(lib)

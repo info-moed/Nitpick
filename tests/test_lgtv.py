@@ -1,6 +1,7 @@
 """LG network control: setting names and multipoint positions per year, and connect → set on TV → restore
 against a stand-in TV that keeps its picture settings the way an LG reports them (strings and int arrays)."""
 import copy
+import json
 
 import pytest
 
@@ -36,6 +37,7 @@ def test_settings_round_trip_like_lg_sends_them():
 class FakeLGTV(lgtv.LGTV):
     """No network: one shared 'TV' dict, as get_picture_settings / set_settings would see it."""
     tv = {}
+    ignores = set()   # settings this TV's firmware silently drops
 
     def connect(self):
         self.model = "OLED77C6HUA"
@@ -44,8 +46,8 @@ class FakeLGTV(lgtv.LGTV):
     def read_settings(self, keys):
         return {k: copy.deepcopy(self.tv[k]) for k in keys if k in self.tv}
 
-    def write_settings(self, settings):
-        self.tv.update(copy.deepcopy(settings))
+    def _send(self, settings):
+        self.tv.update(copy.deepcopy({k: v for k, v in settings.items() if k not in self.ignores}))
 
 
 @pytest.fixture
@@ -53,10 +55,12 @@ def app(tmp_path, monkeypatch):
     from nitpick.server import App
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(lgtv, "LGTV", FakeLGTV)
+    monkeypatch.setattr(lgtv.time, "sleep", lambda s: None)
+    FakeLGTV.ignores = set()
     FakeLGTV.tv = {"whiteBalanceRed": [0] * 24, "whiteBalanceGreen": [0] * 24, "whiteBalanceBlue": [1] * 24,
                    "whiteBalanceRedGain": "4", "whiteBalanceGreenGain": "0", "whiteBalanceBlueGain": "-3",
                    "whiteBalanceRedOffset": "0", "whiteBalanceGreenOffset": "0", "whiteBalanceBlueOffset": "0",
-                   "backlight": "80", "contrast": "85", "brightness": "50", "whiteBalanceMethod": "2",
+                   "backlight": "80", "contrast": "85", "brightness": "50", "whiteBalanceMethod": "2", "pictureMode": "expert1",
                    **{f"colorManagement{c}{k}": "0" for c in ("Red", "Green", "Blue", "Cyan", "Magenta", "Yellow")
                       for k in ("Hue", "Saturation", "Luminance")}}
     a = App(simulate=True)
@@ -88,6 +92,35 @@ def test_connect_reads_the_tv_set_on_tv_then_restore(app):
     app.lgtv_restore()
     assert FakeLGTV.tv == before                                 # everything back as the TV had it
     assert s.values["wb2.r_gain"] == 4 and s.values["wbmp.20.b"] == 1
+
+
+def test_a_setting_the_tv_ignores_is_an_error_not_a_silent_success(app):
+    app.lgtv_connect("192.168.1.40")
+    FakeLGTV.ignores = {"whiteBalanceRedGain"}
+    with pytest.raises(RuntimeError, match="didn't take whiteBalanceRedGain"):
+        app.lgtv_apply("wb2", [{"cid": "wb2.r_gain", "to": -6}])
+    assert app.session.values["wb2.r_gain"] == 4                 # not recorded as applied
+
+
+def test_each_session_backs_up_its_own_picture_mode(app):
+    app.lgtv_connect("192.168.1.40")
+    app.lgtv_apply("wb2", [{"cid": "wb2.r_gain", "to": -6}])
+    sdr_backup = app.lgtv_backup
+    FakeLGTV.tv["pictureMode"] = "hdrCinema"                      # the person switches to HDR and starts again
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "hdr10_movie", "panel": "woled_tandem"})
+    assert app.lgtv_backup is None
+    app.lgtv_apply("wb2", [{"cid": "wb2.b_gain", "to": 2}])
+    assert app.lgtv_backup != sdr_backup and json.loads(app.lgtv_backup.read_text())["settings"]["pictureMode"] == "hdrCinema"
+    app.lgtv_backup = sdr_backup                                 # an old backup can't be written into this mode
+    with pytest.raises(RuntimeError, match="picture mode 'expert1'"):
+        app.lgtv_restore()
+
+
+def test_a_sleeping_tv_does_not_block_a_new_session(app, monkeypatch):
+    app.lgtv_connect("192.168.1.40")
+    monkeypatch.setattr(FakeLGTV, "read_settings", lambda self, keys: (_ for _ in ()).throw(OSError("no route")))
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_game", "panel": "woled_tandem"})
+    assert app.session.s.mode == "sdr_game"
 
 
 def test_set_on_tv_needs_a_connection(app):

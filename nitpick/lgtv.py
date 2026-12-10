@@ -120,10 +120,23 @@ class LGTV:
             return await c.get_picture_settings(keys=list(keys))
         return self._run(work) or {}
 
+    def _send(self, settings: dict):
+        self._run(lambda c: c.set_settings(category="picture", settings=settings))
+
     def write_settings(self, settings: dict):
+        """Send, then read back: LG's interface never says whether a setting was taken."""
         log.info("LG %s: setting %s", self.host, json.dumps(settings)[:2000])
-        if settings:
-            self._run(lambda c: c.set_settings(category="picture", settings=settings))
+        if not settings:
+            return
+        self._send(settings)
+        for wait in (0, 1, 2):   # the TV may take a moment to apply
+            time.sleep(wait)
+            got = self.read_settings(list(settings))
+            missed = sorted(k for k, v in settings.items() if _norm(got.get(k)) != _norm(v))
+            if not missed:
+                return
+        raise RuntimeError(f"The TV didn't take {', '.join(missed)} (it shows {[got.get(k) for k in missed]}). "
+                           "Set them with the remote, or check that the TV is in the picture mode you are calibrating.")
 
     # -- Nitpick values ------------------------------------------------------
     def read(self, cids) -> dict:
@@ -136,12 +149,29 @@ class LGTV:
 
     def backup(self, cids, folder: Path) -> Path:
         """Save the TV's current values of everything Nitpick may change (plus the white balance method)."""
-        keys = keys_for(cids, self.year) + ["whiteBalanceMethod"]
+        keys = keys_for(cids, self.year) + ["whiteBalanceMethod", "pictureMode"]
         data = {"host": self.host, "model": self.model, "year": self.year, "t": time.time(),
                 "settings": self.read_settings(keys)}
-        p = Path(folder) / time.strftime("lgtv-backup-%Y%m%d-%H%M%S.json")
+        mode = "".join(ch for ch in str(data["settings"].get("pictureMode", "")) if ch.isalnum())
+        p = Path(folder) / (time.strftime("lgtv-backup-%Y%m%d-%H%M%S") + (f"-{mode}" if mode else "") + ".json")
         p.write_text(json.dumps(data, indent=1), encoding="utf-8")
         return p
 
     def restore(self, backup: Path):
-        self.write_settings(json.loads(Path(backup).read_text(encoding="utf-8"))["settings"])
+        saved = dict(json.loads(Path(backup).read_text(encoding="utf-8"))["settings"])
+        mode = saved.pop("pictureMode", None)   # never switch modes: only put this mode's values back
+        now = self.read_settings(["pictureMode"]).get("pictureMode") if mode else None
+        if mode and now != mode:
+            raise RuntimeError(f"The backup is of picture mode {mode!r}, but the TV now shows {now!r}. "
+                               f"Switch the TV to {mode!r}, then restore.")
+        self.write_settings(saved)
+
+
+def _norm(v):
+    """'5', 5 and 5.0 are the same setting; lists compare element by element."""
+    if isinstance(v, (list, tuple)):
+        return [_norm(x) for x in v]
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return v

@@ -35,3 +35,9 @@ def test_no_tv_screen_refuses_to_start():
     with pytest.raises(ValueError, match="No TV screen found"):
         app.start_session({"tv_id": "lg_oled_2021_2026", "mode": "sdr_movie"})
     assert app.meter is None   # refused before opening the meter
+
+
+def test_shared_logs_never_carry_the_launch_secret():
+    from nitpick.log import scrub
+    out = scrub("GET /api/state?x=1&t=Ab3_x-9 and http://127.0.0.1:8765/?t=SECRETTOKEN123")
+    assert "Ab3_x-9" not in out and "SECRETTOKEN123" not in out and "x=1" in out

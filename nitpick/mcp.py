@@ -245,7 +245,8 @@ TOOLS = {
                                        "first, and the available steps. Run metercheck before long measurements.",
                               {"resume": S, "tv_id": S, "mode": S,
                                "tv_name": {"type": "string", "description": "the person's name for this TV, e.g. "
-                                           "\"Den room\"; the finished calibration is saved under it"},
+                                           "\"Den room\"; the finished calibration is saved under it. Ask the person: without it, "
+                                           "every unnamed TV of a brand is filed together"},
                                "panel": {"type": "string", "description": "panel type id from nitpick_info panels (for the "
                                          "TV's brand), e.g. woled_tandem for an LG C6H; its meter correction is applied "
                                          "automatically"}, "year": {"type": "integer"},

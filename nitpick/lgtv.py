@@ -139,12 +139,22 @@ class LGTV:
                            "Set them with the remote, or check that the TV is in the picture mode you are calibrating.")
 
     # -- Nitpick values ------------------------------------------------------
+    def _same_points(self, settings: dict) -> dict:
+        """A multipoint array of the wrong length means the wrong model year: every point would be off by one."""
+        want = len(points(self.year))
+        for k, v in settings.items():
+            if isinstance(v, list) and len(v) != want:
+                raise RuntimeError(f"This TV has {len(v)} white balance points, but the LG {self.year} profile has "
+                                   f"{want}. Choose the model year that matches: 2022 and 2026 sets have 24 points, "
+                                   "2020, 2021 and 2023–2025 sets have 22.")
+        return settings
+
     def read(self, cids) -> dict:
-        return values_from(self.read_settings(keys_for(cids, self.year)), cids, self.year)
+        return values_from(self._same_points(self.read_settings(keys_for(cids, self.year))), cids, self.year)
 
     def write(self, values: dict):
         arrays = {s[0] for c in values if (s := setting_for(c, self.year)) and s[1] is not None}
-        current = self.read_settings(sorted(arrays)) if arrays else {}
+        current = self._same_points(self.read_settings(sorted(arrays))) if arrays else {}
         self.write_settings(settings_from(values, current, self.year))
 
     def backup(self, cids, folder: Path) -> Path:

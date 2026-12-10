@@ -9,6 +9,7 @@ extended to every control family):
 """
 from __future__ import annotations
 
+import collections
 import json
 import math
 import threading
@@ -22,6 +23,7 @@ from . import guidance as gd
 from . import patches as pt
 from .targets import MODE_LABELS, MODE_TARGET, TARGETS, Patch, Target, gray
 from .log import log
+from .meter import MeterError
 from .tvdb import TVProfile, cms_style, wbmp_points
 
 # ---------------------------------------------------------------------------
@@ -150,8 +152,9 @@ class Session:
         self.history: list = []
         self.results: dict = {}         # step -> last analysis
         self.snapshots: dict = {}       # 'baseline' / 'final' -> verification rows
-        self.readings: list = []        # every averaged measurement
-        self.read_times: list = []      # seconds per raw read (for ETA)
+        # the latest measurements and read times; live adjust reads for hours, so both are capped
+        self.readings = collections.deque(maxlen=5000)   # averaged measurements, kept in the saved session
+        self.read_times = collections.deque(maxlen=2000)   # seconds per raw read (for ETA)
         self.lock = threading.RLock()
         self._last_insert = time.time()
         self.stop_flag = threading.Event()
@@ -232,7 +235,12 @@ class Session:
             raw = []
             for _ in range(reads):
                 t0 = time.time()
-                r = self.meter.read()
+                try:
+                    r = self.meter.read()
+                except MeterError:
+                    if self.stop_flag.is_set():
+                        raise Stopped() from None
+                    raise
                 self.read_times.append((time.time() - t0, p.level))
                 raw.append(np.array(r.XYZ, float))
             arr = np.array(raw)

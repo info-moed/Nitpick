@@ -130,7 +130,8 @@ class App:
                              "then start again.")
         if self.simulate:
             from .virtualtv import VirtualTV
-            tv = VirtualTV(hdr=TARGETS.get(prof.mode(mode).get("target", ""), TARGETS["sdr_movie"]).hdr or mode.startswith(("hdr", "dv", "hlg")))
+            tv = VirtualTV(hdr=TARGETS.get(prof.mode(mode).get("target", ""), TARGETS["sdr_movie"]).hdr or mode.startswith(("hdr", "dv", "hlg")),
+                           oled=prof.is_oled)
             self.meter, self.pattern = SimulatedMeter(tv), SimPattern(tv)
             self.sim_tv = tv
         else:
@@ -258,8 +259,11 @@ class App:
     def run_job(self, step: str, key=None):
         if self.job.get("state") == "running":
             raise RuntimeError("A measurement is already running")
-        self.stop_live()
         s = self.session
+        keys = {"cms": s.cms_colors(), "wbmp": [f"{p:g}" for p in s.wbmp_points()]}.get(step)
+        if keys and key is not None and f"{key}" not in keys and f"{key}".rstrip("0").rstrip(".") not in keys:
+            raise ValueError(f"{step} has no {key!r} on this TV: choose one of {', '.join(keys)}")
+        self.stop_live()
         s.stop_flag.clear()
         self.job = {"state": "running", "step": step, "key": key, "progress": None, "t0": time.time()}
 
@@ -386,6 +390,8 @@ class App:
         """Stop: end the running step, including one waiting for the person (move the meter, play a file)."""
         if self.session:
             self.session.stop_flag.set()
+        if getattr(self.meter, "cancel", None):
+            self.meter.cancel.set()   # don't wait out a reading that hangs
         self.stop_live()
         self._prompt_ev.set()
         if isinstance(self.pattern, StatePattern):
@@ -399,8 +405,10 @@ class App:
 
         def loop():
             while self.live:
+                t0 = time.time()
                 try:
                     self.live_data = _jsonable(self.session.adjust_read())
+                    time.sleep(max(0.0, 0.25 - (time.time() - t0)))   # the demo meter answers instantly
                 except Exception as e:  # noqa: BLE001
                     self.live_data = {"error": str(e)}
                     time.sleep(1)

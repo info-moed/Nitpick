@@ -292,11 +292,16 @@ class ArgyllSession(Meter):
     name = "spotread (session)"
 
     def __init__(self, cfg: MeterConfig):
-        import pty  # POSIX only (macOS/Linux)
-
         self.cfg = cfg
         self.lock = threading.Lock()
+        self.cancel = threading.Event()   # Stop: give up waiting for a reading
         self.transcript = collections.deque(maxlen=200)  # recent raw spotread output, for Save Diagnostics
+        self._start()
+
+    def _start(self):
+        import pty
+        cfg = self.cfg
+        self.cancel.clear()
         log.info("starting spotread: %s", " ".join(cfg.args()))
         self.master, slave = pty.openpty()
         self.proc = subprocess.Popen(cfg.args(), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
@@ -313,7 +318,7 @@ class ArgyllSession(Meter):
 
     def _read_until(self, pred, timeout: float) -> str:
         end = time.time() + timeout
-        while time.time() < end:
+        while time.time() < end and not self.cancel.is_set():
             if pred(self.buf):
                 out, self.buf = self.buf, ""
                 self.transcript.append(out)
@@ -330,18 +335,32 @@ class ArgyllSession(Meter):
                 break
         out, self.buf = self.buf, ""
         self.transcript.append(out)
-        log.warning("spotread didn't give the expected answer in time; output: %s", out.strip()[-400:])
         if pred(out):
             return out
+        if self.cancel.is_set():
+            raise MeterError("Stopped while waiting for the meter")
+        if self.proc.poll() is not None:
+            log.warning("spotread exited; output: %s", out.strip()[-400:])
+            raise MeterError("The meter stopped answering (spotread quit). Check its USB cable, then run the step "
+                             "again. spotread said:\n" + out[-1500:])
+        log.warning("spotread didn't give the expected answer in time; output: %s", out.strip()[-400:])
         raise MeterError("Timed out waiting for spotread. Output so far:\n" + out[-1500:])
 
     def read(self) -> Reading:
         with self.lock:
             if self.proc.poll() is not None:
-                raise MeterError("spotread is not running")
+                self.close()
+                self._start()   # e.g. the cable was replugged after the meter dropped out
+            self.cancel.clear()
             os.write(self.master, b" ")
-            out = self._read_until(lambda b: RESULT_RE.search(b) is not None or "failed" in b.lower(),
-                                   timeout=self.cfg.timeout_s)
+            try:
+                out = self._read_until(lambda b: RESULT_RE.search(b) is not None or "failed" in b.lower(),
+                                       timeout=self.cfg.timeout_s)
+            except MeterError:
+                if self.proc.poll() is None:   # its answer may still come and be taken for the next patch
+                    self.close()
+                    self._start()
+                raise
             xyz = parse_result(out)
             if xyz is None:
                 raise MeterError("Measurement failed:\n" + out[-1500:])
@@ -355,7 +374,7 @@ class ArgyllSession(Meter):
             try:
                 return ArgyllOneShot(self.cfg).read_with_corrections(paths)
             finally:
-                self.__init__(self.cfg)
+                self._start()
 
     def close(self):
         try:

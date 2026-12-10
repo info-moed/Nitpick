@@ -94,10 +94,12 @@
     },
     "wbmp": {
       "family": "wbmp",
-      "label": "White Balance 20 Point IRE",
-      "path": "Expert Controls → White Balance → Method: 20 Point IRE → IRE {pt} → {ch}",
+      "label": "White Balance 22 Point IRE",
+      "path": "Expert Controls → White Balance → Method: 22 Point IRE → IRE {pt} → {ch}",
       "points": [
+        2.5,
         5,
+        7.5,
         10,
         15,
         20,
@@ -126,7 +128,9 @@
         "Green",
         "Blue"
       ],
-      "confidence": "moderate"
+      "confidence": "moderate",
+      "notes": "Positions as the TV itself reports them (whiteBalanceIre in LG's picture settings).",
+      "source": "https://github.com/chros73/bscpylgtv/tree/master/docs (available_settings_*.md: the TVs' own settings data)"
     },
     "cms": {
       "family": "cms_lch",

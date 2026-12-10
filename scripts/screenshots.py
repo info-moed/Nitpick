@@ -33,12 +33,15 @@ UNTIL_IDLE = "for (let i = 0; i < 600 && RUNNING; i++) await sleep(100);"
 SHOTS = [  # (file, JavaScript run in the page before the snapshot)
     ("welcome", f"{WAIT} for (let i = 0; i < 100 && !(typeof INFO !== 'undefined' && INFO); i++) await sleep(100);"
                 "setLevel('guided'); STATE = null; OBI = 0; onboarding(); window.scrollTo(0, 0);"),
-    ("panel-type", "OB.tv = 'lg_oled_2021_2026'; OB.year = 2026; OB.panel = 'woled_tandem'; OB.corr = '';"
+    ("panel-type", "OB.tv = 'lg_oled_2021_2026'; OB.year = 2026; OB.panel = 'woled_tandem'; OB.corr = ''; OB.tvName = 'Den room';"
                    "OBI = OB_STEPS.indexOf('tv'); onboarding(); window.scrollTo(0, 0);"),
     ("white-balance", f"{WAIT} OB.mode = 'sdr_movie'; OB.minutes = 20; OB.nits = null; await start();"
                       f"go('wb2'); await run(); {UNTIL_IDLE} window.scrollTo(0, 0);"),
     ("live-adjust", f"{WAIT} go('adjust'); await startLive(); await sleep(2500); window.scrollTo(0, 0);"),
     ("final-check", f"{WAIT} go('verify'); await run(); {UNTIL_IDLE} await sleep(300); window.scrollTo(0, 0);"),
+    ("my-tvs", f"{WAIT} const d = document.getElementById('drawer'); d.style.transition = 'none'; await openDrawer('tvs');"
+               "document.querySelector('#drawer details').open = true; await sleep(1200);"
+               "return JSON.stringify(d.getBoundingClientRect());"),
 ]
 
 

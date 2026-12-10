@@ -18,9 +18,11 @@ Nitpick is new. This page says plainly what has been checked and what still has 
 - **Whole calibrations, closed loop**, against a deliberately mis-calibrated simulated TV, with Samsung and LG control styles, SDR and HDR. Accuracy goes from about 69 to 85–93. The tests include controls that work backwards, a channel that runs out of headroom, top-down multipoint, and the live step when you change the TV before pressing "I set these values".
 - **The app bundle**, off-screen, from a copy outside the project with a bare environment: the window renders, menus are wired, the Mac is kept awake while measuring, requests without the launch secret are refused, a demo calibration runs, and nothing is loaded from outside the bundle.
 - **Stop, the meter check, resume, the meter-correction choice per panel type and year, the final checklist**, and the MCP server – which in the tests runs a 2-point white balance end to end over MCP.
+- **LG network control** against a stand-in TV that keeps settings the way an LG reports them: connect reads the TV's values, **Set on TV** writes exactly the suggested values (single values and multipoint arrays at the right positions for each model year), and Restore puts everything back. The app bundle includes the LG library and passes a check that it loads.
+- **My TVs and re-check reminders**, the **meter-check correction A/B** (with a stand-in `spotread` that closes and reopens like the real one), **diagnostics** (and that they contain no home path or account name), and that **a failure stops the step, saves diagnostics and lands in the log**.
 - **Plumbing:** spotread session handling (with a stand-in spotread), the PGenerator protocol (with a stand-in server), USB pattern code values (decoded and compared), and the meter-correction converter (ArgyllCMS's own installer reads every converted file).
 
-70 automated tests run in about 15 seconds: `.venv/bin/python -m pytest -q`.
+82 automated tests run in about 30 seconds: `.venv/bin/python -m pytest -q`.
 
 ## Not yet tested on real hardware
 
@@ -29,6 +31,7 @@ Nitpick is new. This page says plainly what has been checked and what still has 
 - **Dolby Vision and HDR10+ pattern files** are experimental: their metadata follows the tools' documented formats, but they haven't been played on a TV. Check for the Dolby Vision / HDR10+ badge.
 - **PGenerator** on a Raspberry Pi.
 - **Automatic TV detection** from the TV's EDID.
+- **LG network control on a real TV.** The setting names and positions come from LG's documented settings data and are written the way bscpylgtv's own presets write them, but Nitpick hasn't yet set a real TV. Check the first change in the TV's menu.
 
 ## Known limits
 

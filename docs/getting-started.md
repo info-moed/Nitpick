@@ -54,12 +54,14 @@ A colorimeter needs a correction for your TV's panel technology – this matters
 
 ## Your first session
 
-The first screen asks five questions: how familiar you are with calibration, which TV (family, model year and **panel type**), what to calibrate (SDR, HDR10, Dolby Vision…), how much time you have and the room, and an equipment check. Then:
+The first screen asks five questions: how familiar you are with calibration, which TV (its name – e.g. *Den room* – family, model year and **panel type**), what to calibrate (SDR, HDR10, Dolby Vision…), how much time you have and the room, and an equipment check. Then:
 
 1. **Prepare the TV** – a checklist of the exact menu paths that turn off processing (motion smoothing, dynamic contrast, energy saving). ⚡ marks settings that affect input lag in Game modes.
 2. **Check the meter** – five readings of white and one of black catch a meter off the screen, a cable that moves, or light leaking under it.
 3. **Measure the starting point**, then work through the steps. Each one shows the moves; you make them, press **I made the changes – re-test**, and repeat until it passes.
 4. **Final check & scores** – the checklist tells you whether you reached reference and where to go if not. Save the report; it lists every final TV setting so you can re-enter them on other inputs.
+
+When you finish, the calibration is saved in [My TVs](my-tvs.md) under the TV's name. On LG TVs you can let Nitpick [set the values itself](my-tvs.md#let-nitpick-set-your-lg-tv) instead of pressing the remote.
 
 Nitpick plays a sound and bounces its Dock icon when it needs you at the TV, keeps the Mac and TV awake while measuring, and autosaves after every step. **Stop** (⌘.) ends a run at any time, and the first screen offers to continue a saved session.
 

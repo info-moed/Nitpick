@@ -1,0 +1,52 @@
+---
+title: My TVs
+nav_order: 5
+---
+
+# My TVs, reminders and LG network control
+{: .no_toc }
+
+1. TOC
+{:toc}
+
+## Name your TVs
+
+In the first step, give the TV a name – *Den room*, *Kitchen*, *Bedroom*. When you finish a calibration (the final check), Nitpick saves it under that name automatically:
+
+- the date, the accuracy score before and after, and the panel score;
+- the **picture mode to select** on the TV for that calibration;
+- the final checklist (Reference, Good or Needs work for each area);
+- **every TV setting**, with its menu path – the changed ones first;
+- the meter correction used, and the full report.
+
+Each TV keeps one saved calibration per mode – SDR Movie, SDR Game, HDR10 Movie, Dolby Vision and so on – so you don't have to remember which settings go with which mode. Open **📺 My TVs** in the toolbar to see them all, rename a TV, or remove it. Picking a saved name in the first step fills in that TV's model, year and panel type.
+
+![My TVs: the saved calibration for each mode, with the picture mode to select and every setting](images/my-tvs.png)
+
+## When to re-check
+
+Panels drift – most in their first few hundred hours, and OLEDs more than LCDs. Nitpick shows each TV's status on the first screen and in My TVs:
+
+| Panel | First re-check | After that |
+|---|---|---|
+| OLED (WOLED, tandem, QD-OLED) | about 3 months after the first calibration | every 6 months |
+| LCD (LED, QLED, Neo QLED, QNED) | every 6 months after the first calibration | every year |
+
+These are rules of thumb, not a standard. A re-check is just the final check: **Re-check this mode** in My TVs starts it with the saved settings. If it still passes, nothing needs changing.
+
+## Let Nitpick set your LG TV
+
+On LG TVs Nitpick can change the settings itself over your home network, instead of you pressing the remote – the same way professional calibration software talks to LG TVs. It uses [bscpylgtv](https://github.com/chros73/bscpylgtv), an open-source library for LG's webOS.
+
+1. On the TV, find its IP address (Settings › General › Network).
+2. In Nitpick's equipment step, enter it under **Let Nitpick set the TV** and press **Connect to the TV**.
+3. The first time, the TV asks whether to allow the connection – choose **Allow** with the remote.
+
+Nitpick then reads the TV's current values (so suggestions start from what the TV really shows) and saves a backup. In each step, **⚡ Set on TV & re-test** sets the suggested values and measures again; **Restore the TV's original settings** puts the backup back.
+
+- Changes go to the **picture mode and input on screen**.
+- What it sets: 2-point white balance (gains and offsets), multipoint white balance (22 points on 2020, 2021 and 2023–2025 models; 24 points on 2022 and 2026 models), color management (luminance, saturation, hue), OLED Pixel Brightness, Brightness (black level) and Contrast. Gamma is a named choice on LG TVs and stays a manual setting.
+- The setting names and multipoint positions come from LG's own picture-settings data, as documented by bscpylgtv for each generation.
+
+{: .note }
+Samsung TVs have no comparable network interface, so on Samsung you set the values with the remote.

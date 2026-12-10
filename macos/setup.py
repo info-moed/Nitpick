@@ -15,8 +15,8 @@ setup(
     app=["nitpick_main.py"],  # not Nitpick.py: on a case-insensitive disk it would shadow the package
     name="Nitpick",
     options={"py2app": {
-        "packages": ["nitpick", "numpy"],   # whole package unzipped: ui/ and tvdb/ are read from disk
-        "includes": ["WebKit", "Quartz", "Metal"],
+        "packages": ["nitpick", "numpy", "bscpylgtv", "websockets"],  # unzipped: ui/, tvdb/ read from disk
+        "includes": ["WebKit", "Quartz", "Metal", "sqlitedict"],  # sqlitedict is a single module
         "excludes": ["pytest", "_pytest", "setuptools", "pip", "tkinter"],
         "iconfile": str(ROOT / "build" / "Nitpick.icns"),
         "dist_dir": str(ROOT / "dist"),

@@ -26,15 +26,20 @@ Use the path where Nitpick.app actually is. From the source folder, the command 
 | Tool | What it does |
 |---|---|
 | `nitpick_info` | TV profiles, panel types and the correction each would use per model year, screens, saved sessions, Demo Mode |
-| `nitpick_start_session` | Starts a session (TV, mode, panel type, accuracy, room, target brightness), or resumes a saved one; returns the TV setup checklist |
+| `nitpick_start_session` | Starts a session (TV and its name, mode, panel type, accuracy, room, target brightness), or resumes a saved one; returns the TV setup checklist |
 | `nitpick_status` | The session, results so far, and what is running or waiting for you |
 | `nitpick_run_step` | Measures a step (`metercheck`, `baseline`, `wb2`, `wbmp` + point, `cms` + color, `verify`, …) and returns the moves |
 | `nitpick_continue` | Carries on after you moved the meter or started a pattern file |
 | `nitpick_wait` | Waits for a long sweep to finish |
-| `nitpick_apply_suggestion` | Records that you made the suggested changes (all, or some) |
+| `nitpick_apply_suggestion` | Records that you made the suggested changes (all, or some) – or, with `on_tv`, sets them on a connected LG TV |
 | `nitpick_set_values` | Tells Nitpick what the TV's controls actually show |
 | `nitpick_stop` | Stops the running step; nothing half-measured is kept |
 | `nitpick_save_report` | Saves the HTML report and returns its path |
+| `nitpick_my_tvs` | Your named TVs, every saved calibration per mode with all settings, and when each is due for a re-check |
+| `nitpick_tv_connect` / `nitpick_tv_restore` | LG: connect over the network; put back the TV's original values |
+| `nitpick_log` | The recent log (or only warnings and errors) – for finding out what went wrong |
+| `nitpick_set_verbose` | Turns verbose logging on or off |
+| `nitpick_save_diagnostics` | Saves the diagnostics file and returns its path |
 
 ## Security
 

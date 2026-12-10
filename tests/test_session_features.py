@@ -165,3 +165,90 @@ def test_correction_follows_panel_type_year_and_brand(tmp_path):
     assert pick("lcd", 2024, "LG") == "LG NANO86 (2020)"
     assert best_correction("woled_tandem", cs, 2026, "LG")["exact"]
     assert correction_kind("Samsung 77S95H RGB QD-OLED Penta Tandem") == "qdoled"
+
+
+def test_diagnostics_zip_has_the_details_and_no_home_path_or_account_name(app, tmp_path):
+    import getpass
+    import zipfile
+    logs = tmp_path / "Library/Logs"
+    logs.mkdir(parents=True)
+    (logs / "Nitpick.log").write_text(f"opened {tmp_path}/Movies/x.mp4 as {getpass.getuser()}\n")
+    app.run_job("metercheck")
+    assert wait(app) == "done"
+    with zipfile.ZipFile(app.diagnostics()) as z:
+        names = set(z.namelist())
+        assert {"about.json", "session.json", "displays.json", "corrections.json", "meter-transcript.txt",
+                "Nitpick.log"} <= names
+        everything = "".join(z.read(n).decode() for n in names)
+    assert str(tmp_path) not in everything and getpass.getuser() not in everything
+    assert "~/Movies/x.mp4 as user" in everything and '"metercheck"' in everything
+
+
+def test_meter_check_ab_shows_how_far_other_corrections_move_white(tmp_path):
+    import sys
+    sys.path.insert(0, "tests")
+    from test_closed_loop import make
+
+    from nitpick.meter import Reading, comparison_corrections
+    s, tv = make()
+    base = s.meter
+
+    class TwoFilterMeter:  # a real meter's reading changes with the correction file it was opened with
+        name = "stand-in"
+
+        def read(self):
+            return base.read()
+
+        def read_with_corrections(self, paths):
+            out = []
+            for p in paths:
+                X, Y, Z = base.read().XYZ
+                out.append(Reading((X, Y, Z * 1.06)) if p else Reading((X * 1.03, Y, Z)))  # bluer / redder white
+            return out
+    s.meter = TwoFilterMeter()
+    s.ab_corrections = [("Classic WOLED: LG C5 (2025)", "/c5.ccss"), ("No correction", None)]
+    res = s.run_step("metercheck")
+    assert res["passed"], res["problems"]
+    ab = {a["label"]: a for a in res["correction_ab"]}
+    assert ab["Classic WOLED: LG C5 (2025)"]["de"] > 0.5 and ab["No correction"]["de"] > 0.5
+    assert abs(ab["Classic WOLED: LG C5 (2025)"]["dY_pct"]) < 1   # color shift, not brightness
+
+    cs = [{"path": "/77c6h", "kind": "woled_tandem", "label": "LG 77C6H (2026)", "year": 2026, "brand": "LG"},
+          {"path": "/b6", "kind": "woled", "label": "LG B6 (2026)", "year": 2026, "brand": "LG"},
+          {"path": "/oledfam", "kind": "woled", "label": "X-Rite OLED family", "family": True},
+          {"path": "/qn90f", "kind": "qd_lcd", "label": "Samsung QN90F (2025)", "year": 2025, "brand": "Samsung"}]
+    assert comparison_corrections("woled_tandem", "/77c6h", cs, 2026, "LG") == [
+        ("Classic WOLED: LG B6 (2026)", "/b6"), ("No correction", None)]
+    assert comparison_corrections("woled", "/b6", cs, 2026, "LG") == [
+        ("Generic: X-Rite OLED family", "/oledfam"), ("No correction", None)]
+    assert comparison_corrections("qd_lcd", "/qn90f", cs, 2025, "Samsung") == [("No correction", None)]
+    assert comparison_corrections("qd_lcd", None, cs, 2025, "Samsung") == []   # nothing applied: nothing to compare
+
+
+def test_a_failure_stops_the_step_saves_diagnostics_and_is_in_the_log(app):
+    import zipfile
+
+    from nitpick import log as logmod
+    from nitpick.meter import MeterError
+    logmod.set_verbose(True)
+    n = {"reads": 0}
+    real = app.session.meter.read
+
+    def flaky():
+        n["reads"] += 1
+        if n["reads"] > 3:
+            raise MeterError("Instrument didn't respond (USB unplugged?)")
+        return real()
+    app.session.meter.read = flaky
+    app.run_job("baseline")
+    assert wait(app) == "error" and "Instrument didn't respond" in app.job["error"]
+    assert n["reads"] == 4                                             # stopped at the failing reading
+    assert app.job["diagnostics"].endswith(".zip")
+    with zipfile.ZipFile(app.job["diagnostics"]) as z:
+        assert "Instrument didn't respond" in z.read("recent-log.txt").decode()
+    problems = logmod.recent(50, problems_only=True)
+    assert any("step baseline failed" in line for line in problems)
+    assert any("Traceback" in line for line in logmod.recent(400))     # the full traceback is logged
+    assert any("measured " in line for line in logmod.recent(400))     # verbose: every measurement
+    logmod.set_verbose(False)
+    assert not logmod.verbose()

@@ -7,6 +7,8 @@ reading as a fallback. SimulatedMeter drives a VirtualTV for offline testing.
 """
 from __future__ import annotations
 
+import collections
+import dataclasses
 import os
 import re
 import select
@@ -16,6 +18,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .log import log
 
 import numpy as np
 
@@ -161,6 +165,22 @@ def panel_tech(panel: str, profile_tech: str | None) -> str | None:
     return p["tech"] or (profile_tech if (profile_tech or "").startswith("lcd") else "lcd_qd")
 
 
+def comparison_corrections(panel: str, chosen: str | None, corrections: list[dict], year=None, brand=None) -> list:
+    """What the meter check compares the chosen correction with: for a tandem OLED the classic-WOLED file, otherwise
+    the generic X-Rite family of the same panel type, and always no correction at all. [(label, path or None)]"""
+    kind = next((x["kind"] for x in PANELS if x["id"] == panel), None)
+    out = []
+    if kind == "woled_tandem":
+        c = best_correction("woled", corrections, year, brand)
+        if c and c["path"] != chosen:
+            out.append((f"Classic WOLED: {c['label']}", c["path"]))
+    else:
+        c = next((c for c in corrections if c["kind"] == kind and c.get("family") and c["path"] != chosen), None)
+        if c and chosen:
+            out.append((f"Generic: {c['label']}", c["path"]))
+    return out + [("No correction", None)] if chosen else out
+
+
 def best_correction(panel: str, corrections: list[dict], year: int | None = None, brand: str | None = None) -> dict | None:
     """The installed correction for a panel type: exact if one was made for it, else the closest (tandem → WOLED).
     Among several: measured on a real TV before a generic X-Rite family; for LCDs the same brand first (their
@@ -251,7 +271,12 @@ class ArgyllOneShot(Meter):
     def __init__(self, cfg: MeterConfig):
         self.cfg = cfg
 
+    def read_with_corrections(self, paths: list) -> list:
+        """One reading per correction file (None = no correction): ArgyllCMS fixes it when the meter opens."""
+        return [ArgyllOneShot(dataclasses.replace(self.cfg, correction=p)).read() for p in paths]
+
     def read(self) -> Reading:
+        log.debug("spotread one-shot: %s", " ".join(self.cfg.args(oneshot=True)))
         try:
             r = subprocess.run(self.cfg.args(oneshot=True), capture_output=True, text=True, timeout=self.cfg.timeout_s)
         except subprocess.TimeoutExpired as e:
@@ -271,6 +296,8 @@ class ArgyllSession(Meter):
 
         self.cfg = cfg
         self.lock = threading.Lock()
+        self.transcript = collections.deque(maxlen=200)  # recent raw spotread output, for Save Diagnostics
+        log.info("starting spotread: %s", " ".join(cfg.args()))
         self.master, slave = pty.openpty()
         self.proc = subprocess.Popen(cfg.args(), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         os.close(slave)
@@ -289,6 +316,8 @@ class ArgyllSession(Meter):
         while time.time() < end:
             if pred(self.buf):
                 out, self.buf = self.buf, ""
+                self.transcript.append(out)
+                log.debug("spotread: %s", out.strip()[-400:])
                 return out
             r, _, _ = select.select([self.master], [], [], 0.1)
             if r:
@@ -300,6 +329,8 @@ class ArgyllSession(Meter):
             elif self.proc.poll() is not None:
                 break
         out, self.buf = self.buf, ""
+        self.transcript.append(out)
+        log.warning("spotread didn't give the expected answer in time; output: %s", out.strip()[-400:])
         if pred(out):
             return out
         raise MeterError("Timed out waiting for spotread. Output so far:\n" + out[-1500:])
@@ -315,6 +346,16 @@ class ArgyllSession(Meter):
             if xyz is None:
                 raise MeterError("Measurement failed:\n" + out[-1500:])
             return Reading(xyz)
+
+    def read_with_corrections(self, paths: list) -> list:
+        """Readings with other correction files (None = none), for the meter check's A/B. The meter can only be
+        open once, so this session's spotread is closed for the one-shot reads and then started again."""
+        with self.lock:
+            self.close()
+            try:
+                return ArgyllOneShot(self.cfg).read_with_corrections(paths)
+            finally:
+                self.__init__(self.cfg)
 
     def close(self):
         try:

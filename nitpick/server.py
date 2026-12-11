@@ -191,7 +191,9 @@ class App:
             try:
                 self.lgtv_backup = self.lgtv.backup(self.session.controls, sessions_dir())
                 self.session.set_values(self.lgtv.read(self.session.controls))
-            except WrongYear:   # every multipoint value would land on the wrong point: say so now
+            except WrongYear:   # every multipoint value would land on the wrong point: say so, start nothing
+                self.meter.close()
+                self.session = self.meter = None
                 raise
             except Exception as e:  # noqa: BLE001 – TV asleep or off the network: the remote still works
                 log.warning("could not read the LG TV (%s); starting from the saved values", e)

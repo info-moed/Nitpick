@@ -226,7 +226,7 @@ class Session:
             self._last_insert = time.time()
 
     def measure(self, p: Patch, reads: int | None = None, settle: float | None = None, window=None,
-                pos=(0.5, 0.5)) -> Measured:
+                pos=(0.5, 0.5), need_light: bool = True) -> Measured:
         reads = reads or self.acc["reads"]
         settle = self.acc["settle"] if settle is None else settle
         p = self._snap(p)
@@ -245,6 +245,9 @@ class Session:
                 for attempt in range(3):   # one misread must not throw away a sweep that took hours
                     try:
                         r = self.meter.read()
+                        # black may read 0 on an OLED; a patch at half signal or more may not (it isn't showing)
+                        if need_light and max(p.rgb) >= 0.5 and r.XYZ[1] <= 0:
+                            raise no_light(p.label)
                         break
                     except MeterError as e:
                         if self.stop_flag.is_set():
@@ -295,7 +298,7 @@ class Session:
     # ------------------------------------------------------------------
     # Analysis of one measured patch
     # ------------------------------------------------------------------
-    def analyze(self, m: Measured, kind: str = None, need_light: bool = True) -> dict:
+    def analyze(self, m: Measured, kind: str = None) -> dict:
         XYZ = np.array(m.XYZ)
         T = self.target_XYZ(m.rgb)
         x, y = cm.XYZ_to_xy(XYZ)
@@ -305,8 +308,6 @@ class Session:
                "target_x": tx, "target_y": ty, "target_Y": float(T[1]), "spread_pct": m.spread_pct, "n": m.n,
                "gray": is_gray}
         if XYZ[1] <= 0:
-            if need_light and T[1] > 1:   # black may read 0 on an OLED; a patch meant to be bright may not
-                raise no_light(m.label)
             return row
         row["lum_err_pct"] = (XYZ[1] / T[1] - 1) * 100 if T[1] > 1e-6 else float("nan")
         if self.target.hdr:
@@ -468,8 +469,6 @@ class Session:
                            f"{'top' if y < 0.4 else 'bottom' if y > 0.6 else 'middle'}), then continue.")
             m = self.measure(p, window=window, pos=(x, y))
             pts.append({"pos": (x, y), "XYZ": m.XYZ})
-        if min(q["XYZ"][1] for q in pts) <= 0:
-            raise no_light("one of the positions")
         c = pts[len(pts) // 2]["XYZ"]
         ref = self.target.white_XYZ(c[1])
         out = []
@@ -515,7 +514,7 @@ class Session:
         light leaking under the meter. Five reads of white, one of black."""
         hdr, b = self.target.hdr, self.s.bits
         w = self.measure(gray(float(cm.pq_inverse_eotf(203)) if hdr else 1.0, b), reads=5,
-                         settle=max(self.acc["settle"], 0.5))
+                         settle=max(self.acc["settle"], 0.5), need_light=False)   # this step explains it itself
         k = self.measure(gray(0.0, b), reads=1)
         Y, Yb, spread = w.XYZ[1], max(k.XYZ[1], 0.0), w.spread_pct
         problems = []
@@ -533,8 +532,7 @@ class Session:
                 problems.append(f"Black is only {Y / max(Yb, 1e-9):.0f}:1 below white: light may be leaking under the "
                                 "meter, or the room is bright. (Normal if local dimming is off on this TV.)")
         ab = self._correction_ab(w) if not problems else None
-        return self._finish("metercheck", None, {"rows": [self.analyze(w, need_light=False), self.analyze(k)],
-                                                 "problems": problems,
+        return self._finish("metercheck", None, {"rows": [self.analyze(w), self.analyze(k)], "problems": problems,
                                                  "passed": not problems, "metric": None, "white_nits": Y,
                                                  "black_nits": Yb, "spread_pct": spread, "correction_ab": ab,
                                                  "suggestion": {"moves": []}})

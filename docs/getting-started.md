@@ -11,7 +11,7 @@ nav_order: 2
 
 ## Build the app
 
-Nitpick is built from source. You need macOS 12 or later, [Homebrew](https://brew.sh), Python 3.12 or 3.13 and the Xcode command-line tools.
+Nitpick is built from source. You need [Homebrew](https://brew.sh), Python 3.12 or 3.13 and the Xcode command-line tools. So far it has only been built and run on an Apple silicon Mac with macOS 27; Intel Macs and older macOS versions (12 or later should work) are untested.
 
 ```bash
 git clone https://github.com/info-moed/Nitpick.git
@@ -20,7 +20,7 @@ scripts/setup_macos.sh     # ArgyllCMS, ffmpeg, optional HDR tools, and a Python
 scripts/build_app.sh       # builds dist/Nitpick.app and runs its self-test
 ```
 
-Drag `dist/Nitpick.app` to Applications. The first time, right-click it and choose **Open**. The app is self-contained: Python and everything it needs are inside the bundle. ArgyllCMS stays a separate Homebrew install.
+Drag `dist/Nitpick.app` to Applications. An app you built yourself opens normally. The app is self-contained: Python and everything it needs are inside the bundle. ArgyllCMS stays a separate Homebrew install.
 
 You can also run it straight from the source folder: `.venv/bin/python -m nitpick` (add `--simulate` for the virtual TV).
 

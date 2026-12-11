@@ -12,6 +12,7 @@ from __future__ import annotations
 import collections
 import json
 import math
+import os
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -52,6 +53,11 @@ ROOMS = {
                "note": "Gamma 2.2 and a bright white so shadows survive ambient light. Do the black-level step "
                        "with lights off if you can: ambient light leaking under the meter inflates near-black readings."},
 }
+
+
+def no_light(label: str) -> MeterError:
+    return MeterError(f"The meter read no light at all from {label}. Check that the test patch is showing on the TV "
+                      "and that the meter sits over it, then run the step again.")
 
 
 class Stopped(Exception):
@@ -162,6 +168,7 @@ class Session:
         self.ab_corrections: list = []          # [(label, path)] the meter check compares the chosen correction with
         self.uniformity: dict | None = None
         self.hgig_result: dict | None = None
+        self.app: dict = {}                     # kept in the saved session: the TV's name, the meter correction
 
     # ------------------------------------------------------------------
     # Target helpers
@@ -235,12 +242,16 @@ class Session:
             raw = []
             for _ in range(reads):
                 t0 = time.time()
-                try:
-                    r = self.meter.read()
-                except MeterError:
-                    if self.stop_flag.is_set():
-                        raise Stopped() from None
-                    raise
+                for attempt in range(3):   # one misread must not throw away a sweep that took hours
+                    try:
+                        r = self.meter.read()
+                        break
+                    except MeterError as e:
+                        if self.stop_flag.is_set():
+                            raise Stopped() from None
+                        if attempt == 2:
+                            raise
+                        log.warning("reading %s failed (%s); reading it again", p.pid, e)
                 self.read_times.append((time.time() - t0, p.level))
                 raw.append(np.array(r.XYZ, float))
             arr = np.array(raw)
@@ -284,7 +295,7 @@ class Session:
     # ------------------------------------------------------------------
     # Analysis of one measured patch
     # ------------------------------------------------------------------
-    def analyze(self, m: Measured, kind: str = None) -> dict:
+    def analyze(self, m: Measured, kind: str = None, need_light: bool = True) -> dict:
         XYZ = np.array(m.XYZ)
         T = self.target_XYZ(m.rgb)
         x, y = cm.XYZ_to_xy(XYZ)
@@ -294,6 +305,8 @@ class Session:
                "target_x": tx, "target_y": ty, "target_Y": float(T[1]), "spread_pct": m.spread_pct, "n": m.n,
                "gray": is_gray}
         if XYZ[1] <= 0:
+            if need_light and T[1] > 1:   # black may read 0 on an OLED; a patch meant to be bright may not
+                raise no_light(m.label)
             return row
         row["lum_err_pct"] = (XYZ[1] / T[1] - 1) * 100 if T[1] > 1e-6 else float("nan")
         if self.target.hdr:
@@ -455,6 +468,8 @@ class Session:
                            f"{'top' if y < 0.4 else 'bottom' if y > 0.6 else 'middle'}), then continue.")
             m = self.measure(p, window=window, pos=(x, y))
             pts.append({"pos": (x, y), "XYZ": m.XYZ})
+        if min(q["XYZ"][1] for q in pts) <= 0:
+            raise no_light("one of the positions")
         c = pts[len(pts) // 2]["XYZ"]
         ref = self.target.white_XYZ(c[1])
         out = []
@@ -479,6 +494,8 @@ class Session:
             m = self.measure(p)
             rows.append({"signal_nits": nits, "measured": m.XYZ[1], "ratio": m.XYZ[1] / nits})
         ratios = [r["ratio"] for r in rows]
+        if min(ratios) <= 0:
+            raise no_light("the HDR test patches")
         spread = (max(ratios) / min(ratios) - 1) * 100
         level = sum(ratios) / len(ratios)
         ok = spread < 20 and 0.6 < level < 1.6
@@ -516,7 +533,8 @@ class Session:
                 problems.append(f"Black is only {Y / max(Yb, 1e-9):.0f}:1 below white: light may be leaking under the "
                                 "meter, or the room is bright. (Normal if local dimming is off on this TV.)")
         ab = self._correction_ab(w) if not problems else None
-        return self._finish("metercheck", None, {"rows": [self.analyze(w), self.analyze(k)], "problems": problems,
+        return self._finish("metercheck", None, {"rows": [self.analyze(w, need_light=False), self.analyze(k)],
+                                                 "problems": problems,
                                                  "passed": not problems, "metric": None, "white_nits": Y,
                                                  "black_nits": Yb, "spread_pct": spread, "correction_ab": ab,
                                                  "suggestion": {"moves": []}})
@@ -558,7 +576,7 @@ class Session:
                 if (max(recent) - min(recent)) / max(np.mean(recent), 1e-6) < 0.005:
                     break
             self.stop_flag.wait(interval_s)  # Stop ends warm-up early (that's all stopping it means)
-        stable = len(series) >= 2 and abs(series[-1][1] / series[0][1] - 1) * 100
+        stable = len(series) >= 2 and series[0][1] > 0 and abs(series[-1][1] / series[0][1] - 1) * 100
         return {"series": series, "drift_pct": stable, "done": True}
 
     # --- baseline / verify -------------------------------------------
@@ -832,7 +850,7 @@ class Session:
     def wbmp_points(self) -> list[float]:
         pts = [p for p in wbmp_points(self.profile) if p > 0]
         every = self.acc["wbmp_every"]
-        if every > 1:
+        if every > 1 and pts:   # Samsung 2020 has no multipoint at all
             pts = pts[every - 1::every] if pts[-1] in pts[every - 1::every] else pts[every - 1::every] + [pts[-1]]
         # top-down: 100% defines white (and Lw); every lower point is then fitted to that white
         return sorted(pts, reverse=True)
@@ -1102,12 +1120,14 @@ class Session:
                 "hdr_peak": self.hdr_peak, "history": self.history, "snapshots": self.snapshots,
                 "results": self.results, "readings": [asdict(m) for m in self.readings],
                 "top_anchor": self.top_anchor, "saturated": self.saturated, "uniformity": self.uniformity,
-                "hgig_result": self.hgig_result,
+                "hgig_result": self.hgig_result, "app": self.app,
                 "solvers": {repr(k): {"cids": s.cids, "J": s.J.tolist(), "updates": s.updates} for k, s in self.solvers.items()}}
 
     def save(self, path: str):
-        with open(path, "w", encoding="utf-8") as fh:
+        tmp = f"{path}.tmp"   # a crash mid-write must not destroy the autosave of every finished step
+        with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self.to_dict(), fh, indent=1, default=_json_default)
+        os.replace(tmp, path)
 
 def restore(session: Session, d: dict):
     """Continue a saved session: TV values, results, snapshots and what the solvers learned."""

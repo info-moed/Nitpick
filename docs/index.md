@@ -28,12 +28,12 @@ nav_order: 1
 
 ## What you need
 
-- A Mac (Apple silicon or Intel) connected to the TV by HDMI as an **extended** display.
+- A Mac (tested on Apple silicon; Intel is untested) connected to the TV by HDMI as an **extended** display.
 - A colorimeter that ArgyllCMS supports – the Calibrite Display Plus HL and the rest of the i1Display family.
 - [ArgyllCMS](https://www.argyllcms.com) (free; `brew install argyll-cms`).
 - A Samsung (2019–2026) or LG OLED (2020–2026) TV. Other Samsung and LG sets work through the panel-type choice; menu names may differ slightly.
 
-No meter yet? **File › Demo Mode** runs everything against a virtual TV.
+No meter yet? **File › Demo Mode** runs everything against a virtual TV. Demo sessions and demo TVs are kept apart from your real ones.
 
 ## Status
 

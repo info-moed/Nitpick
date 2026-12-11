@@ -242,7 +242,7 @@ def test_a_failure_stops_the_step_saves_diagnostics_and_is_in_the_log(app):
     app.session.meter.read = flaky
     app.run_job("baseline")
     assert wait(app) == "error" and "Instrument didn't respond" in app.job["error"]
-    assert n["reads"] == 4                                             # stopped at the failing reading
+    assert n["reads"] == 6                                             # the failing reading was tried three times
     assert app.job["diagnostics"].endswith(".zip")
     with zipfile.ZipFile(app.job["diagnostics"]) as z:
         assert "Instrument didn't respond" in z.read("recent-log.txt").decode()
@@ -252,3 +252,64 @@ def test_a_failure_stops_the_step_saves_diagnostics_and_is_in_the_log(app):
     assert any("measured " in line for line in logmod.recent(400))     # verbose: every measurement
     logmod.set_verbose(False)
     assert not logmod.verbose()
+
+
+def test_every_profile_year_mode_and_accuracy_can_start(tmp_path, monkeypatch):
+    """Samsung 2020 has no multipoint at all, which used to crash Quick and Standard."""
+    from nitpick.workflow import ACCURACY
+    monkeypatch.setenv("HOME", str(tmp_path))
+    a = App(simulate=True)
+    for t in a.db.list():
+        for year in t["years"] or [None]:
+            for mode in a.db.get(t["id"], year).modes():
+                for acc in ACCURACY:
+                    assert a.start_session({"tv_id": t["id"], "year": year, "mode": mode, "accuracy": acc})["active"]
+
+
+def test_a_continued_session_keeps_its_panel_correction_and_tv_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    a = App(simulate=True)
+    a.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "accuracy": "quick",
+                     "panel": "woled_tandem", "tv_name": "Den room"})
+    a.session.save(str(sessions_dir() / "kept.json"))
+    assert not list(sessions_dir().glob("*.tmp"))
+    a.start_session({"resume": "kept.json", "panel": "qd_lcd", "tv_name": "Kitchen"})   # the form shows another TV
+    assert a.session.s.panel == "woled_tandem" and a.tv_name == "Den room"
+
+
+def test_one_misread_is_read_again_and_stop_is_not_retried(app):
+    from nitpick.meter import MeterError
+    real, calls = app.session.meter.read, []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 5:
+            raise MeterError("Sample read failed due to misread")
+        return real()
+    app.session.meter.read = flaky
+    assert app.session.run_step("baseline")["summary"]["n"] > 10      # the sweep survived
+    app.session.meter.read = lambda: (_ for _ in ()).throw(MeterError("gone"))
+    with pytest.raises(MeterError, match="gone"):
+        app.session.run_step("wb2")
+
+
+def test_a_bright_patch_that_reads_no_light_says_so(app):
+    from nitpick.meter import MeterError, Reading
+    app.session.meter.read = lambda: Reading((0.0, 0.0, 0.0))
+    for step in ("wb2", "baseline"):
+        with pytest.raises(MeterError, match="read no light"):
+            app.session.run_step(step)
+    assert app.session.run_step("metercheck")["problems"]              # the meter check explains it itself
+
+
+def test_a_new_session_waits_for_the_running_step_and_steps_need_a_session(app, tmp_path):
+    app.session.acc = dict(app.session.acc, settle=0.2)
+    app.run_job("baseline")
+    with pytest.raises(RuntimeError, match="Stop it first"):
+        app.start_session({"tv_id": "samsung_2019", "year": 2019, "mode": "sdr_movie"})
+    app.stop_job()
+    assert wait(app) == "stopped"
+    app.session = None
+    for call in (lambda: app.run_job("baseline"), app.start_live):
+        with pytest.raises(RuntimeError, match="Start a session first"):
+            call()

@@ -21,7 +21,7 @@ cd Nitpick
 scripts/setup_macos.sh            # Homebrew: argyll-cms, ffmpeg (+ optional DV/HDR10+ tools), Python venv
 ./.venv/bin/python -m nitpick --simulate   # try the whole UI with a virtual TV, no hardware
 ./.venv/bin/python -m nitpick               # real session
-scripts/build_app.sh               # dist/Nitpick.app – self-contained, drag to /Applications (right-click → Open first time)
+scripts/build_app.sh               # dist/Nitpick.app – self-contained, drag to /Applications
 ```
 
 1. Connect the TV by HDMI as an **extended** display (System Settings → Displays → *Extended*, not mirrored), native resolution, 60 Hz. Nitpick refuses to start a session if it can't find the TV as a separate screen.

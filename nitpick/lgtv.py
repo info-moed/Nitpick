@@ -86,6 +86,10 @@ def settings_from(values: dict, current: dict, year) -> dict:
     return out
 
 
+class WrongYear(RuntimeError):
+    """The TV's multipoint point count doesn't match the chosen model year."""
+
+
 class LGTV:
     """One LG TV. Each call opens a connection, does its work and closes it (a second or so)."""
 
@@ -144,7 +148,7 @@ class LGTV:
         want = len(points(self.year))
         for k, v in settings.items():
             if isinstance(v, list) and len(v) != want:
-                raise RuntimeError(f"This TV has {len(v)} white balance points, but the LG {self.year} profile has "
+                raise WrongYear(f"This TV has {len(v)} white balance points, but the LG {self.year} profile has "
                                    f"{want}. Choose the model year that matches: 2022 and 2026 sets have 24 points, "
                                    "2020, 2021 and 2023–2025 sets have 22.")
         return settings
@@ -164,7 +168,8 @@ class LGTV:
                 "settings": self.read_settings(keys)}
         mode = "".join(ch for ch in str(data["settings"].get("pictureMode", "")) if ch.isalnum())
         p = Path(folder) / (time.strftime("lgtv-backup-%Y%m%d-%H%M%S") + (f"-{mode}" if mode else "") + ".json")
-        p.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        if not p.exists():   # two backups in one second: the first holds the older values, keep it
+            p.write_text(json.dumps(data, indent=1), encoding="utf-8")
         return p
 
     def restore(self, backup: Path):

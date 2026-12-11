@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from . import __version__, library
 from . import log as logmod
+from .lgtv import WrongYear
 from .log import log
 from .meter import (PANELS, MeterConfig, MeterError, SimulatedMeter, best_correction, comparison_corrections,
                     find_corrections, find_spotread, open_meter, probe)
@@ -28,10 +29,13 @@ from .tvdb import TVDatabase, user_dir
 from .workflow import ACCURACY, ROOMS, STEPS, Session, Settings, Stopped, estimate_plan, restore
 
 UI_DIR = Path(__file__).parent / "ui"
+NO_SESSION = "Start a session first."
+NEED_SESSION = {"/api/apply", "/api/values", "/api/save", "/api/save_report", "/api/report", "/api/hdr_check",
+                "/api/hgig_advice", "/api/lgtv/apply"}
 
 
 def sessions_dir() -> Path:
-    d = user_dir().parent / "sessions"
+    d = user_dir().parent / ("sessions-demo" if library.DEMO else "sessions")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -53,6 +57,14 @@ class App:
         logmod.setup()
         self.lgtv = None          # LG network control (lgtv.LGTV) once connected
         self.lgtv_backup = None   # the TV's values from before Nitpick changed anything
+
+    @property
+    def simulate(self) -> bool:
+        return library.DEMO
+
+    @simulate.setter
+    def simulate(self, on: bool):   # Demo Mode's TVs and sessions never mix with the real ones
+        library.DEMO = bool(on)
 
     # ------------------------------------------------------------------
     def info(self) -> dict:
@@ -103,11 +115,15 @@ class App:
         return {"ok": True, "spotread": sp, **probe(sp)}
 
     def start_session(self, body) -> dict:
+        if self.job.get("state") == "running":  # it would keep measuring, and autosave into the new session
+            raise RuntimeError("A measurement is running. Stop it first, then start the new session.")
         saved = None
-        if body.get("resume"):  # continue a saved session: its TV, mode and targets win over the form
+        if body.get("resume"):  # continue a saved session: its TV, mode, targets, panel and name win over the form
             saved = json.loads((sessions_dir() / Path(body["resume"]).name).read_text(encoding="utf-8"))
-            st = saved["settings"]
+            st, kept = saved["settings"], saved.get("app") or {}
             body = {**body, "tv_id": saved["profile"], "year": saved.get("year"), "mode": st["mode"],
+                    "panel": st.get("panel"), "tv_name": kept.get("tv_name") or body.get("tv_name"),
+                    "correction": kept.get("correction") if "app" in saved else body.get("correction"),
                     "accuracy": st.get("accuracy", "standard"), "nits": st.get("sdr_white_nits"),
                     "room": st.get("room", "dim"), "lux": st.get("ambient_lux"), "window_pct": st.get("window_pct", 18),
                     "wb2_high": st.get("wb2_high", 0.8)}
@@ -165,6 +181,7 @@ class App:
             if name.startswith("autosave-"):  # keep autosaving into the same file
                 self.session_started = name[len("autosave-"):]
         self.session.wait_user = self._wait_user
+        self.session.app = {"tv_name": self.tv_name, "correction": getattr(self, "correction", None)}
         self.lgtv_backup = None   # back up again: this session may be another picture mode
         if not saved and self.tv_name:  # the TV still holds what My TVs saved for this mode
             known = library.last_settings(self.tv_name, mode)
@@ -172,7 +189,10 @@ class App:
         if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
             self.lgtv.year = prof.year
             try:
+                self.lgtv_backup = self.lgtv.backup(self.session.controls, sessions_dir())
                 self.session.set_values(self.lgtv.read(self.session.controls))
+            except WrongYear:   # every multipoint value would land on the wrong point: say so now
+                raise
             except Exception as e:  # noqa: BLE001 – TV asleep or off the network: the remote still works
                 log.warning("could not read the LG TV (%s); starting from the saved values", e)
         if not self.simulate and st.panel:  # the meter check's A/B: the chosen correction against the alternatives
@@ -260,6 +280,8 @@ class App:
         if self.job.get("state") == "running":
             raise RuntimeError("A measurement is already running")
         s = self.session
+        if not s:
+            raise RuntimeError(NO_SESSION)
         keys = {"cms": s.cms_colors(), "wbmp": [f"{p:g}" for p in s.wbmp_points()]}.get(step)
         if keys and key is not None and f"{key}" not in keys and f"{key}".rstrip("0").rstrip(".") not in keys:
             raise ValueError(f"{step} has no {key!r} on this TV: choose one of {', '.join(keys)}")
@@ -343,7 +365,14 @@ class App:
         if self.lgtv_backup is None:
             self.lgtv_backup = self.lgtv.backup(s.controls, sessions_dir())
         values = {m["cid"]: int(m["to"]) for m in moves}
-        self.lgtv.write(values)
+        try:
+            self.lgtv.write(values)
+        except Exception:  # noqa: BLE001 – e.g. the TV dropped off the network: it may have taken some of them
+            try:
+                s.set_values(self.lgtv.read(s.controls))
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not read the LG TV back after a failed change (%s)", e)
+            raise
         if step == "adjust":
             s.set_values(values)
         else:
@@ -352,12 +381,28 @@ class App:
         return {"set": values}
 
     def lgtv_restore(self) -> dict:
-        if not (self.lgtv and self.lgtv_backup):
-            raise RuntimeError("Nothing to restore: Nitpick hasn't changed this TV.")
-        self.lgtv.restore(self.lgtv_backup)   # raises if the TV now shows another picture mode
+        if not self.lgtv:
+            raise RuntimeError("Not connected to the TV – connect in the equipment step first.")
+        backup = self._first_backup() or self.lgtv_backup
+        if not backup:
+            raise RuntimeError("Nothing to restore: there is no backup of the picture mode the TV shows now.")
+        self.lgtv.restore(backup)   # raises if the TV now shows another picture mode
         if self.session:
             self.session.set_values(self.lgtv.read(self.session.controls))
-        return {"restored": str(self.lgtv_backup)}
+        return {"restored": str(backup)}
+
+    def _first_backup(self) -> Path | None:
+        """The oldest backup of this TV model in the picture mode it shows now: what it had before Nitpick ever
+        changed it. Later backups (one per session) already hold calibrated values."""
+        mode = self.lgtv.read_settings(["pictureMode"]).get("pictureMode")
+        for p in sorted(sessions_dir().glob("lgtv-backup-*.json")):   # the names start with the date
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if mode and d.get("model") == self.lgtv.model and (d.get("settings") or {}).get("pictureMode") == mode:
+                return p
+        return None
 
     def diagnostics(self) -> Path:
         """One zip to send when something goes wrong: log, session, the meter's raw output, screens, corrections,
@@ -400,6 +445,8 @@ class App:
     def start_live(self):
         if self.live:
             return
+        if not self.session:
+            raise RuntimeError(NO_SESSION)
         self.session.stop_flag.clear()  # a Stop pressed earlier must not end this new run
         self.live = True
 
@@ -489,6 +536,8 @@ def make_handler(app: App, token: str | None = None):
                 if path == "/api/tvs":
                     return self._send(200, {"tvs": library.summary()})
                 if path == "/api/report":
+                    if not app.session:
+                        raise RuntimeError(NO_SESSION)
                     return self._send(200, build_report(app.session), "text/html")
                 return self._send(404, {"error": "not found"})
             except Exception as e:  # noqa: BLE001
@@ -505,6 +554,8 @@ def make_handler(app: App, token: str | None = None):
             try:
                 b = self._body()
                 s = app.session
+                if s is None and path in NEED_SESSION:
+                    raise RuntimeError(NO_SESSION)
                 if path == "/api/probe":
                     return self._send(200, app.probe_meter(b))
                 if path == "/api/session":

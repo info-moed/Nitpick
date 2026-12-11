@@ -145,6 +145,7 @@ def test_the_wrong_model_year_is_refused_when_the_session_starts(app):
         FakeLGTV.tv[f"whiteBalance{ch}"] = [0] * 22              # really a 2025 set
     with pytest.raises(lgtv.WrongYear, match="22 white balance points"):
         app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem"})
+    assert app.session is None and not app.session_state()["active"]
 
 
 def test_a_sleeping_tv_does_not_block_a_new_session(app, monkeypatch):

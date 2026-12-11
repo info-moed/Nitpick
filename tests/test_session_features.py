@@ -7,6 +7,7 @@ import pytest
 from nitpick.meter import correction_kind, find_corrections
 from nitpick.meter import SimulatedMeter
 from nitpick.server import App, sessions_dir
+from nitpick.workflow import Stopped
 
 
 @pytest.fixture
@@ -288,15 +289,35 @@ def test_one_misread_is_read_again_and_stop_is_not_retried(app):
         return real()
     app.session.meter.read = flaky
     assert app.session.run_step("baseline")["summary"]["n"] > 10      # the sweep survived
-    app.session.meter.read = lambda: (_ for _ in ()).throw(MeterError("gone"))
-    with pytest.raises(MeterError, match="gone"):
+    def gone():
+        calls.append(1)
+        app.session.stop_flag.set()                                    # Stop pressed while the meter hangs
+        raise MeterError("Stopped while waiting for the meter")
+    del calls[:]
+    app.session.meter.read = gone
+    with pytest.raises(Stopped):
         app.session.run_step("wb2")
+    assert len(calls) == 1
 
 
 def test_a_bright_patch_that_reads_no_light_says_so(app):
     from nitpick.meter import MeterError, Reading
-    app.session.meter.read = lambda: Reading((0.0, 0.0, 0.0))
-    for step in ("wb2", "baseline"):
+    real, calls = app.session.meter.read, []
+
+    def dark_only():   # an OLED whose darkest steps read exactly 0: that is black crush, not a missing patch
+        r = real()
+        return Reading((0.0, 0.0, 0.0)) if r.XYZ[1] < 3 else r
+    app.session.meter.read = dark_only
+    assert any("crushed" in m for m in app.session.run_step("levels")["messages"])
+
+    def zero():
+        calls.append(1)
+        return Reading((0.0, 0.0, 0.0))
+    app.session.meter.read = zero
+    with pytest.raises(MeterError, match="read no light"):
+        app.session.run_step("baseline")
+    assert len(calls) == 3                                             # at the first patch (white), not after the sweep
+    for step in ("wb2", "adjust"):
         with pytest.raises(MeterError, match="read no light"):
             app.session.run_step(step)
     assert app.session.run_step("metercheck")["problems"]              # the meter check explains it itself

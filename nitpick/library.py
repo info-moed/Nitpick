@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 
+from .log import log
 from .targets import MODE_LABELS
 from .tvdb import user_dir
 
@@ -19,17 +20,23 @@ DAY = 86400
 RECHECK_DAYS = {"oled": (90, 182), "lcd": (182, 365)}   # (after the first calibration, after later ones)
 SOON_DAYS = 14
 FIRST_ROUND_DAYS = 30   # calibrations this close to the first one count as the first round
+DEMO = False            # Demo Mode keeps its made-up TVs and sessions apart from the real ones (set by server.App)
 _lock = threading.Lock()   # load → change → save, one at a time (a rename can land while a check finishes)
 
 
 def path():
-    return user_dir().parent / "tvs.json"
+    return user_dir().parent / ("tvs-demo.json" if DEMO else "tvs.json")
 
 
 def load() -> dict:
+    p = path()
     try:
-        return json.loads(path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return json.loads(p.read_text(encoding="utf-8"))
+    except OSError:
+        return {"tvs": []}
+    except ValueError:   # damaged (e.g. edited by hand): set it aside, the next save must not overwrite it
+        os.replace(p, p.with_name(p.name + ".bad"))
+        log.warning("%s could not be read; kept as %s.bad and started a new list", p.name, p.name)
         return {"tvs": []}
 
 

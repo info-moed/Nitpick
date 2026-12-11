@@ -85,3 +85,21 @@ def test_rename_and_remove(app):
     library.delete(den["id"])
     assert [t["name"] for t in library.summary()] == ["Kitchen"]
     assert not library.path().with_suffix(".tmp").exists()                       # written via a temporary file
+
+
+def test_demo_tvs_and_sessions_stay_apart_from_real_ones(app):
+    from nitpick.server import App, sessions_dir
+    finish(app, name="Living room")                       # a Demo Mode run
+    assert library.path().name == "tvs-demo.json" and sessions_dir().name == "sessions-demo"
+    real = App(simulate=False)
+    assert library.summary() == [] and real.saved_sessions() == []
+    assert library.last_settings("Living room", "sdr_movie") == {}
+    real.simulate = True                                  # the Demo Mode switch in the menu
+    assert [t["name"] for t in library.summary()] == ["Living room"]
+
+
+def test_a_damaged_my_tvs_file_is_set_aside_not_overwritten(app):
+    library.path().parent.mkdir(parents=True, exist_ok=True)
+    library.path().write_text('{"tvs": [', encoding="utf-8")
+    assert library.load() == {"tvs": []}
+    assert library.path().with_name(library.path().name + ".bad").read_text(encoding="utf-8") == '{"tvs": ['

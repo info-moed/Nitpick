@@ -108,12 +108,43 @@ def test_each_session_backs_up_its_own_picture_mode(app):
     sdr_backup = app.lgtv_backup
     FakeLGTV.tv["pictureMode"] = "hdrCinema"                      # the person switches to HDR and starts again
     app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "hdr10_movie", "panel": "woled_tandem"})
-    assert app.lgtv_backup is None
-    app.lgtv_apply("wb2", [{"cid": "wb2.b_gain", "to": 2}])
     assert app.lgtv_backup != sdr_backup and json.loads(app.lgtv_backup.read_text())["settings"]["pictureMode"] == "hdrCinema"
-    app.lgtv_backup = sdr_backup                                 # an old backup can't be written into this mode
+    app.lgtv_apply("wb2", [{"cid": "wb2.b_gain", "to": 2}])
     with pytest.raises(RuntimeError, match="picture mode 'expert1'"):
-        app.lgtv_restore()
+        app.lgtv.restore(sdr_backup)                             # an old backup can't be written into this mode
+    assert app.lgtv_restore()["restored"] == str(app.lgtv_backup) and FakeLGTV.tv["whiteBalanceBlueGain"] == "-3"
+
+
+def test_restore_after_a_restart_puts_back_what_the_tv_had_first(app):
+    from nitpick.server import App
+    app.lgtv_connect("192.168.1.40")
+    first = app.lgtv_backup.rename(app.lgtv_backup.with_name("lgtv-backup-20260101-000000-expert1.json"))
+    app.lgtv_apply("wb2", [{"cid": "wb2.r_gain", "to": -6}])
+    again = App(simulate=True)                                   # Nitpick was quit and opened again
+    again.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem"})
+    again.lgtv_connect("192.168.1.40")                           # this session's backup already holds -6
+    assert json.loads(again.lgtv_backup.read_text())["settings"]["whiteBalanceRedGain"] == "-6"
+    assert again.lgtv_restore()["restored"] == str(first) and FakeLGTV.tv["whiteBalanceRedGain"] == "4"
+
+
+def test_a_change_that_fails_halfway_leaves_nitpick_showing_what_the_tv_has(app, monkeypatch):
+    app.lgtv_connect("192.168.1.40")
+
+    def drops(self, settings):
+        self.tv["whiteBalanceRedGain"] = settings["whiteBalanceRedGain"]   # the TV took it, then the network went
+        raise OSError("connection lost")
+    monkeypatch.setattr(FakeLGTV, "_send", drops)
+    with pytest.raises(OSError):
+        app.lgtv_apply("wb2", [{"cid": "wb2.r_gain", "to": -6}])
+    assert app.session.values["wb2.r_gain"] == -6
+
+
+def test_the_wrong_model_year_is_refused_when_the_session_starts(app):
+    app.lgtv_connect("192.168.1.40")
+    for ch in ("Red", "Green", "Blue"):
+        FakeLGTV.tv[f"whiteBalance{ch}"] = [0] * 22              # really a 2025 set
+    with pytest.raises(lgtv.WrongYear, match="22 white balance points"):
+        app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem"})
 
 
 def test_a_sleeping_tv_does_not_block_a_new_session(app, monkeypatch):

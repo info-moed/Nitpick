@@ -31,4 +31,4 @@ if grep -E "$ROOT|/Library/Frameworks/Python.framework|/opt/homebrew" "$TMP/dyld
 fi
 rm -rf "$TMP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1)). Drag it to /Applications."
-echo "First launch: right-click → Open. Log: ~/Library/Logs/Nitpick.log"
+echo "Log: ~/Library/Logs/Nitpick.log"

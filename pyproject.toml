@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nitpick"
-version = "0.9.0"
+dynamic = ["version"]   # nitpick/__init__.py holds it
 description = "Guided TV calibration for macOS with ArgyllCMS meters (Samsung/LG menu guidance)"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -20,6 +20,9 @@ nitpick = "nitpick.app:main"
 
 [tool.setuptools.packages.find]
 include = ["nitpick*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "nitpick.__version__"}
 
 [tool.setuptools.package-data]
 nitpick = ["ui/*.html", "tvdb/*.json"]

@@ -22,7 +22,7 @@ Nitpick is new. This page says plainly what has been checked and what still has 
 - **My TVs and re-check reminders**, the **meter-check correction A/B** (with a stand-in `spotread` that closes and reopens like the real one), **diagnostics** (and that they contain no home path or account name), and that **a failure stops the step, saves diagnostics and lands in the log**. A single misread is read again (up to three times) instead of ending a sweep; a bright patch that reads no light at all gives a clear message; every TV profile, year, mode and accuracy level starts; a continued session keeps its panel type, meter correction and TV name; Demo Mode's TVs and sessions stay apart from real ones.
 - **Plumbing:** spotread session handling (with a stand-in spotread), the PGenerator protocol (with a stand-in server), USB pattern code values (decoded and compared), and the meter-correction converter (ArgyllCMS's own installer reads every converted file).
 
-82 automated tests run in about 30 seconds: `.venv/bin/python -m pytest -q`.
+101 automated tests run in about a minute (`.venv/bin/python -m pytest -q`), here and on GitHub on every push. The README lists [what the checks before 1.0 found and fixed](https://github.com/info-moed/Nitpick#before-10-what-was-checked-and-fixed).
 
 ## Not yet tested on real hardware
 

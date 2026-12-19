@@ -1,49 +1,141 @@
-# Nitpick – guided TV calibration for macOS
+# Nitpick
 
-Free, open-source (GPL-3.0) calibration assistant: your Mac shows test patches on the TV,
-an ArgyllCMS-compatible meter (Calibrite Display Plus HL / i1Display family) measures them,
-and Nitpick tells you **exactly which TV menu control to change and by how much**, re-tests,
-and repeats until each step is within tolerance. No 3D LUTs – everything is done with the
-TV's own controls (Backlight/Brightness, 2-point and 20/22-point white balance, gamma,
-CMS), so it works in every picture mode including low-lag Game modes.
+**Guided TV calibration for Samsung and LG TVs, on a Mac.**
 
-> A native Mac app: **Nitpick.app** (`scripts/build_app.sh`). Supports **Samsung and LG TVs** for now.
-> **Website and full write-up: <https://info-moed.github.io/Nitpick/>**
+[![Tests](https://github.com/info-moed/Nitpick/actions/workflows/tests.yml/badge.svg)](https://github.com/info-moed/Nitpick/actions/workflows/tests.yml)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+
+Your Mac shows test patches on the TV. A USB colorimeter measures them. Nitpick then tells you
+**exactly which control in the TV's menu to change, and by how many clicks**, measures again, and
+repeats until each step is within tolerance.
+
+There are no 3D LUTs and nothing is loaded into the TV. Everything is done with the TV's own
+controls (brightness, 2-point and 20/22/24-point white balance, gamma, color management), so the
+result works in every picture mode, including the low-lag Game modes.
 
 ![Nitpick's final check: before/after scores and a checklist that links each problem to the step that fixes it](docs/images/final-check.png)
 
----
+Website with the full guide: **<https://info-moed.github.io/Nitpick/>**
 
-## 1. Quick start
+## Contents
+
+- [Why Nitpick](#why-nitpick)
+- [Status: 0.9, not yet 1.0](#status-09-not-yet-10)
+- [A session in pictures](#a-session-in-pictures)
+- [How it works](#how-it-works)
+- [What you need](#what-you-need)
+- [Quick start](#quick-start)
+- [Using the app](#using-the-app)
+- [Drive it from an MCP client](#drive-it-from-an-mcp-client)
+- [Before 1.0: what was checked and fixed](#before-10-what-was-checked-and-fixed)
+- [Reference](#reference)
+- [Credits and licenses](#credits-and-licenses)
+
+## Why Nitpick
+
+Calibrating a TV by hand means reading a chart, guessing which of dozens of menu values to nudge, and
+measuring again. Nitpick does the reading and the guessing:
+
+- **Exact moves, not charts.** Every suggestion is a card: the control, old value → new value, which
+  way to press and how many times, and the menu path to get there.
+- **It learns your TV.** Each re-test compares what a change was predicted to do with what it did, so
+  the next suggestion fits this panel, including controls that work backwards or run out of range.
+- **Five accuracy levels**, from a 5-minute Quick pass to an 8-hour Supreme run, with a time estimate
+  based on how fast your meter really reads.
+- **SDR, HDR10, HLG, and (experimental) Dolby Vision and HDR10+**, for Movie and Game modes, with an
+  HGiG check for consoles.
+- **The right meter correction, picked for you.** Choose the panel type (QD-OLED, WOLED, tandem OLED,
+  QLED, QNED, LED) and Nitpick applies the best installed correction and says when it is only the
+  closest match.
+- **LG TVs can be set over the network.** Nitpick reads the TV's values, backs them up, sets the new
+  ones, checks each one was taken, and can restore the originals.
+- **My TVs.** Every finished calibration is saved under the TV's name with all its settings, and
+  Nitpick reminds you when a re-check is due.
+- **Demo Mode.** The whole app runs against a simulated TV, so you can try it with no meter and no TV.
+- **Private by design.** It listens on this Mac only, every request needs a per-launch secret, and
+  diagnostics files have your home folder and account name removed.
+
+## Status: 0.9, not yet 1.0
+
+Nitpick is new, and this section is meant to be read.
+
+| | |
+|---|---|
+| **Works and is tested** | The color math, the solver, whole calibrations against a deliberately mis-calibrated simulated TV, the app bundle, the MCP server, LG network control against a stand-in TV, failure handling (meter dropouts, misreads, Stop). 101 automated tests run on every push. |
+| **Not yet run on real hardware** | A real meter, the Mac's pattern window on a real TV, the Mac's HDR output, LG network control on a real TV, Dolby Vision and HDR10+ pattern files, PGenerator, automatic TV detection. |
+| **Built and run on** | One Apple silicon Mac with macOS 27. Intel Macs and older macOS versions are untested. |
+
+1.0 will be tagged after the hardware tests. Until then, check the first change Nitpick suggests
+against your TV's menu, and see [What's tested](https://info-moed.github.io/Nitpick/status.html).
+
+## A session in pictures
+
+| | |
+|---|---|
+| ![Welcome screen with three experience levels](docs/images/welcome.png) **1. Pick your level.** Guided explains everything; Expert shows all the data. | ![Choosing the TV family, model year and panel type](docs/images/panel-type.png) **2. Pick the TV and panel type.** The meter correction follows automatically. |
+| ![Live red, green and blue bars while adjusting white](docs/images/live-adjust.png) **3. Adjust live.** Bars and brightness update while you press the remote. | ![White balance step listing the exact changes to make on the TV](docs/images/white-balance.png) **4. Make the listed changes.** Then press re-test to see predicted against actual. |
+| ![Final check with accuracy and panel scores](docs/images/final-check.png) **5. Final check.** Before/after scores and a checklist that points at what is left. | ![My TVs drawer with a saved calibration and its settings](docs/images/my-tvs.png) **6. Saved under the TV's name**, with every setting and a re-check date. |
+
+All six screenshots were taken in Demo Mode.
+
+## How it works
+
+1. **Measure.** The Mac draws a patch, the meter reads it through ArgyllCMS, and Nitpick turns the
+   reading into errors that are zero when the picture is on target (too much red at 80 % gray, gamma
+   too high, blue too saturated).
+2. **Solve.** Each TV profile says roughly what one click of each control does. Nitpick solves for the
+   smallest set of whole-number moves that brings the errors to zero and predicts the result.
+3. **You make the moves** with the remote (or Nitpick sets them on an LG), then it measures again.
+4. **Learn.** The difference between predicted and measured corrects Nitpick's picture of this TV, so
+   two or three rounds usually settle a step.
+
+The steps run in the order that keeps later ones from undoing earlier ones: meter check, baseline,
+brightness and white, black and white levels, 2-point white balance, gamma, multipoint white
+balance, color management, final check. The math is under [Reference](#adjustment-math-pseudocode),
+and [How it works](https://info-moed.github.io/Nitpick/how-it-works.html) on the website explains it
+in plain language.
+
+## What you need
+
+- A Mac connected to the TV by HDMI as an **extended** display (not mirrored).
+- A colorimeter that ArgyllCMS supports: the Calibrite Display Plus HL and the rest of the i1Display
+  family.
+- [ArgyllCMS](https://www.argyllcms.com) (free, `brew install argyll-cms`) and Python 3.12 or 3.13.
+- A Samsung (2019–2026) or LG (2020–2026) TV. Other brands are not supported.
+
+## Quick start
+
+Nitpick is built from source.
 
 ```bash
+git clone https://github.com/info-moed/Nitpick.git
 cd Nitpick
-scripts/setup_macos.sh            # Homebrew: argyll-cms, ffmpeg (+ optional DV/HDR10+ tools), Python venv
-./.venv/bin/python -m nitpick --simulate   # try the whole UI with a virtual TV, no hardware
+scripts/setup_macos.sh                      # Homebrew: argyll-cms, ffmpeg (+ optional DV/HDR10+ tools), Python venv
+./.venv/bin/python -m nitpick --simulate    # try the whole app with a virtual TV, no hardware
 ./.venv/bin/python -m nitpick               # real session
-scripts/build_app.sh               # dist/Nitpick.app – self-contained, drag to /Applications
+scripts/build_app.sh                        # dist/Nitpick.app – self-contained, drag to /Applications
 ```
 
 1. Connect the TV by HDMI as an **extended** display (System Settings → Displays → *Extended*, not mirrored), native resolution, 60 Hz. Nitpick refuses to start a session if it can't find the TV as a separate screen.
-2. Plug in the meter, put it flat on the screen center (tape the cable).
-3. In the Nitpick window: choose TV profile (auto-detected from the TV's EDID), year, mode, accuracy, room, white target, and press **Start**.
-4. Follow the steps. Every suggestion shows the menu path; press **I made these changes → Re-test** after changing the TV.
+2. Plug in the meter and put it flat on the center of the screen (tape the cable).
+3. In the Nitpick window, name the TV, choose its profile (detected from the TV's EDID), year, panel type, mode, accuracy, room and white target, and press **Start**.
+4. Follow the steps. Every suggestion shows the menu path; press **I made the changes – re-test** after changing the TV.
 
-### Using the app
+## Using the app
 
 * **Experience level** (top left, switch any time): **Guided** – plain language, one step at a time, simple verdicts (“Excellent – invisible to the eye”); **Standard** – key numbers and charts; **Expert** – all settings on one page, raw XYZ, read counts/repeatability, solver internals, an editable table of the TV's current values, keyboard shortcuts (<kbd>M</kbd> measure, <kbd>R</kbd> re-test, <kbd>N</kbd> next, <kbd>B</kbd> back, <kbd>L</kbd> live, <kbd>?</kbd> help).
 * **First run**: five questions (level, TV – auto-detected, what to calibrate, time/room/brightness, equipment check with fix-it hints for the meter, Mac HDR toggle and video LUT).
 * **Every adjustment** is a tick-off card: control, old → new value, which way to press and how many times, and the menu path as breadcrumbs. The bottom bar always holds the one thing to do next (Measure / Re-test / Next).
-* **Mac app**: its own window, Dock icon and menus. **File › Demo Mode** runs everything against a virtual TV (no meter needed); **File › Save Session / Save Report**; open a report and use **File › Print…** to save it as a PDF. Nitpick plays a sound and bounces its Dock icon (with a **!** badge) whenever it needs you – move the meter, start a USB file – and when a long step finishes, so you can stay at the TV with the remote. While it measures, the Mac and the TV won't go to sleep. Every finished step is autosaved to `~/Library/Application Support/Nitpick/sessions/` (**File › Open Sessions Folder**).
+* **Mac app**: its own window, Dock icon and menus. **File › Demo Mode** runs everything against a virtual TV (no meter needed; demo TVs and sessions are kept apart from your real ones); **File › Save Session / Save Report**; open a report and use **File › Print…** to save it as a PDF. Nitpick plays a sound and bounces its Dock icon (with a **!** badge) whenever it needs you – move the meter, start a USB file – and when a long step finishes, so you can stay at the TV with the remote. While it measures, the Mac and the TV won't go to sleep. Every finished step is autosaved to `~/Library/Application Support/Nitpick/sessions/` (**File › Open Sessions Folder**).
 * **Stop** (button while measuring, or **File › Stop Measuring** ⌘.) ends a run – also one waiting for you to move the meter or start a file. Nothing half-measured is kept.
-* **Continue where you left off**: the first screen lists your recent sessions; pick one to restore its results, TV values and what Nitpick learned about your TV, and carry on at the next unfinished step.
+* **Continue where you left off**: the first screen lists your recent sessions; pick one to restore its results, TV values, panel type, meter correction and what Nitpick learned about your TV, and carry on at the next unfinished step.
 * **My TVs**: name each TV (Den room, Kitchen, Bedroom …). Every finished calibration is saved under that name – the picture mode to select, scores, checklist and every TV setting with its menu path, one per mode – and Nitpick tells you when each TV is due for a re-check (OLED ≈3 months after the first calibration, then every 6; LCD every 6, then yearly). **📺 My TVs** lists, renames and removes them.
-* **LG network control**: connect to an LG over your home network (equipment step) and **⚡ Set on TV & re-test** sets white balance (2-point and 22/24-point), color management, OLED Pixel Brightness, Brightness and Contrast for you, via [bscpylgtv](https://github.com/chros73/bscpylgtv). It reads the TV's values first, saves a backup of that picture mode, checks every value it sets, and **Restore the TV's original settings** puts them back.
+* **LG network control**: connect to an LG over your home network (equipment step) and **⚡ Set on TV & re-test** sets white balance (2-point and 22/24-point), color management, OLED Pixel Brightness, Brightness and Contrast for you, via [bscpylgtv](https://github.com/chros73/bscpylgtv). It reads the TV's values first, saves a backup of that picture mode, checks every value it sets, and **Restore the TV's original settings** puts back what the TV had before Nitpick first changed that picture mode, also after a restart.
 * **Troubleshooting**: Help › Verbose Logging logs every measurement, meter answer, request and TV write to `~/Library/Logs/Nitpick.log`. When a step fails, Nitpick stops right there and saves a diagnostics zip (home folder and account name removed); Help › Save Diagnostics makes one any time.
 * **Mac only**: the wizard is served on 127.0.0.1 only and every request needs a secret the app gets at launch, so web pages in your browser can't control it. `python -m nitpick --browser` still opens it in a browser tab.
 * **Help**: ⓘ buttons explain ΔE, nits, gamma, D65, CCSS…; color is never the only signal (✓ ⚠ ✗); A+/A− text size; dark mode follows macOS.
 
-### Drive it from an MCP client
+## Drive it from an MCP client
 
 Nitpick includes a Model Context Protocol (MCP) server, so an MCP-capable assistant can run the calibration with you: it starts the session, runs each step, reads you the exact TV moves, records what you changed and re-tests. Keep **Nitpick open** – the MCP server is a small bridge that drives the open app, so the window, the meter and the TV pattern stay shared and the window follows along.
 
@@ -55,7 +147,46 @@ Register it in your MCP client as a stdio server – command `/Applications/Nitp
 
 (Use the path where Nitpick.app actually is; from source: `.venv/bin/python -m nitpick --mcp`.) Tools: `nitpick_info`, `nitpick_start_session`, `nitpick_status`, `nitpick_run_step`, `nitpick_continue` (after moving the meter / starting a USB file), `nitpick_wait`, `nitpick_stop`, `nitpick_apply_suggestion`, `nitpick_set_values`, `nitpick_save_report`, `nitpick_my_tvs`, `nitpick_tv_connect`, `nitpick_tv_restore`, `nitpick_log`, `nitpick_set_verbose`, `nitpick_save_diagnostics`. The app writes its local address and per-launch secret to `~/Library/Application Support/Nitpick/connection.json`, readable only by you; nothing listens on the network.
 
-## 2. Install and verify ArgyllCMS + the meter
+## Before 1.0: what was checked and fixed
+
+Before any hardware testing, the code went through two rounds of checks without hardware. Both
+found real bugs, and all of them are fixed and covered by tests.
+
+**Round 1: end-to-end and failure testing.** A full calibration was run through the built app over
+MCP with no window, and a stand-in `spotread` was made to answer late, quit and hang.
+
+| Found | Now |
+|---|---|
+| A meter answer that arrived after the time limit was recorded as the *next* patch's reading | The meter program is restarted after any failed reading, so a reading always belongs to the patch on screen |
+| Stop could not interrupt a reading that hung (up to 40 s) | Stop ends it within a few seconds |
+| A meter that dropped out gave an unclear error | It says to check the USB cable, and recovers when the meter is back |
+| Live adjust in Demo Mode kept every reading (1.3 GB in 20 s) | The latest 5,000 are kept; memory stays flat |
+| The app would not start without a `~/Library/Logs` folder | The folder is created; the log starts over at 20 MB |
+| An LG TV's white balance point count was never compared with the chosen model year | A mismatch is refused, with the year to choose instead |
+| `nitpick_log` over MCP always failed; a mistyped color or level gave a bare error | Both fixed; the error lists the valid choices |
+
+**Round 2: a full code audit for 1.0.** Sixteen findings, most important first:
+
+| Found | Now |
+|---|---|
+| Samsung 2020 sets could not start a Quick or Standard session | Fixed; a test starts every profile, year, mode and accuracy level |
+| A continued session dropped its meter correction and TV name | Both are saved with the session and restored |
+| Demo Mode results were saved next to real ones, and a real session could start from demo values | Demo TVs and sessions live in their own files |
+| One failed reading threw away a whole sweep, hours in the longest mode | A failed reading is tried up to three times; never after Stop |
+| A new session could start while a step was still measuring | Refused until the step is stopped |
+| The autosave was overwritten in place | Written to a temporary file, then renamed |
+| A failed LG change left Nitpick and the TV out of step | Nitpick reads the TV again |
+| LG Restore forgot the original values after a new session or a restart | It uses the oldest backup of that TV and picture mode |
+| A bright patch that read no light gave a cryptic error | One clear message, at the moment it is read |
+| Steps before a session, a wrong LG model year, a damaged My TVs file | Clear messages; the damaged file is set aside, not overwritten |
+| Tests only ran on one Mac; the version number lived in two files; docs promised untested platforms; 5,000 unused lines of vendored code | Tests run on GitHub on every push; one version number; docs say what was tested; the vendored code is trimmed to what is used, with identical results |
+
+What these rounds could not cover is the hardware itself. That is the next stage, and the reason the
+version is still 0.9.
+
+## Reference
+
+### Install and verify ArgyllCMS + the meter
 
 **Install** – `brew install argyll-cms` (the setup script does this). Alternatively download the macOS build from <https://www.argyllcms.com> and put its `bin` folder on your PATH (Nitpick also looks in `~/Argyll_V*/bin`). The current ArgyllCMS release at the time of writing is V3.5.0 (Feb 2026); Homebrew may lag behind.
 
@@ -82,12 +213,12 @@ Support status: ArgyllCMS drives the X-Rite/Calibrite i1Display-3 family (i1Disp
 **Spectral correction (CCSS/CCMX) – the single biggest accuracy factor.** A colorimeter without the right correction for your panel technology can be several ΔE off on white alone; no amount of measuring time fixes that.
 
 * Samsung QLED / Neo QLED: a quantum-dot LCD (QD-LCD) CCSS.
-* LG WOLED: a WOLED (WRGB) CCSS – Calibrite PROFILER's OLED family ("primaries R, G, B, White") is one. **Tandem panels** ("Primary RGB Tandem": 2025 G5/M5, 2026 sets such as the C6H) emit a different spectrum: tick *My TV has LG's tandem OLED panel* and Nitpick prefers a correction whose name says *tandem*; with none installed it uses the WOLED one and says it's only the closest. Exact: a CCSS measured on a tandem panel, or a CCMX made with a spectrophotometer on your own set (`ccxxmake`).
+* LG WOLED: a WOLED (WRGB) CCSS – Calibrite PROFILER's OLED family ("primaries R, G, B, White") is one. **Tandem panels** ("Primary RGB Tandem": 2025 G5/M5, 2026 sets such as the C6H) emit a different spectrum: pick the *Tandem OLED* panel type and Nitpick uses a correction measured on a tandem panel; with none installed it uses the WOLED one and says it's only the closest. Exact: a CCSS measured on a tandem panel, or a CCMX made with a spectrophotometer on your own set (`ccxxmake`).
 * Sources: the corrections that ship with Calibrite PROFILER (ArgyllCMS's `oeminst` tool installs vendor corrections), the DisplayCAL community colorimeter-corrections database, or make a CCMX with a spectro (`ccxxmake`).
 * **Panel type sets the correction automatically.** Under the TV and year you pick the panel type – Samsung: QD-OLED, OLED with an LG panel (some S90/S85 sizes), QLED / Neo QLED, LED / Crystal UHD; LG: OLED, tandem OLED (G5, M5, 77/83" C6H …), QNED, LED / NanoCell / UHD. Nitpick then applies the installed correction measured on the closest TV: same panel type, nearest model year (for LCDs, same brand first), real-TV measurements before generic families. It says plainly when a correction is only the closest.
 * **Per-model corrections** come from the community "ColorChecker-i1D3 Spectral CVS Files" pack (Light Illusion forum, compiled by ConnecTED; spectroradiometer measurements of real TVs – no license is stated, so Nitpick never ships it). `python3 scripts/import_corrections.py <unzipped pack>` converts the chosen files (e.g. LG 77C6H measured with a CR-300; Samsung S95B–S95H; QN90A–QN90F; LG C1–C5, B6, G5; LG QNED80) to ArgyllCMS .ccss, installs them with `oeminst`, and puts cross-check files (LG 83G6, 65G6, Samsung 65S95H, LG C5) in `~/Library/Application Support/Nitpick/corrections-crosscheck`. To see how much the choice matters on your meter, read the same white patch with `spotread -X <file>` for two of them and compare xy. See [Meter corrections](https://info-moed.github.io/Nitpick/meter-corrections.html) on the website for sources and trust.
 
-## 3. Workflow (what each step does)
+### Workflow (what each step does)
 
 | Step | What happens | Gate |
 |---|---|---|
@@ -122,7 +253,7 @@ Beyond ~1 hour, meter correction (CCSS/CCMX) and panel stability limit accuracy 
 
 **OLED safety.** On OLED profiles Nitpick inserts a 25 % gray full-field every ~45 s (as Calman's LG workflow does) so auto-dimming doesn't skew readings, and long runs avoid leaving bright static windows up.
 
-## 4. Modes and signal paths
+### Modes and signal paths
 
 | Mode | Best pattern source | Notes |
 |---|---|---|
@@ -146,12 +277,12 @@ Beyond ~1 hour, meter correction (CCSS/CCMX) and panel stability limit accuracy 
 
 **Settings are per input.** Calibrate on the HDMI port your source uses, or use *Apply Picture Settings → All Sources* (Samsung) / *Apply to all inputs* (LG). The report lists every final value to re-enter elsewhere.
 
-## 5. Scores
+### Scores
 
 * **Accuracy (0–100), before → after** – grayscale ΔE (avg & worst), color ΔE, gamma/EOTF tracking.
 * **Panel quality / "panel lottery" (0–100)** – things calibration can't fix: uniformity (only if you ran the uniformity step), how small errors can get after calibration, gray-tracking smoothness, near-black tint, HDR gamut coverage (P3, measured in u′v′), contrast. Compared with a *typical calibrated panel of the same technology* (WOLED, QD-OLED, mini-LED, QD-LCD, LCD) → *better than / about / below typical*. The class references are rough, documented expectations in `nitpick/scoring.py` – not lab data for your model. Add a `"reference"` block to a TV profile to compare against published numbers for your exact model.
 
-## 6. TV database
+### TV database
 
 Profiles live in `nitpick/tvdb/*.json` (schema: `nitpick/tvdb/schema.json`); your own go in `~/Library/Application Support/Nitpick/tvdb/`. Included: Samsung 2019, Samsung QLED/Neo QLED 2020–2026, LG OLED 2020, LG OLED 2021–2026. Every fact carries a confidence; low-confidence items show *verify on your set*.
 
@@ -159,7 +290,7 @@ Only Samsung and LG are supported for now. The profile format is described in `s
 
 Families expand into concrete controls: `wb2` → `wb2.r_gain` "Red Gain" etc.; `wbmp` → `wbmp.50.r`; `cms_rgb` → `cms.red.g`; `cms_lch` → `cms.red.sat`. `year_overrides` patch a profile for specific years (`null` removes a control).
 
-## 7. Adjustment math (pseudocode)
+### Adjustment math (pseudocode)
 
 ```text
 measure patch → XYZ (cd/m²)
@@ -181,7 +312,7 @@ loop:
 
 Colorimetry (ΔE2000, Lab, CCT, locus ΔE, ICtCp/ΔITP, PQ) comes from DisplayCAL's `colormath` and is checked in `tests/` against the published Sharma CIEDE2000 data, ITU reference values and an independent implementation.
 
-## 8. Layout
+### Layout
 
 ```
 nitpick/
@@ -194,7 +325,7 @@ nitpick/
   server.py         JSON API + UI (127.0.0.1:8765, secret-token protected)
   workflow.py       session, steps, accuracy profiles, measurement policy, re-test loop
   guidance.py       solver (Jacobian priors, Broyden learning, integer moves)
-  colormath.py      unit-explicit facade over vendor/displaycal_colormath.py
+  colormath.py      unit-explicit facade over vendor/displaycal_colormath.py (DisplayCAL, trimmed to what is used)
   targets.py        SDR/HDR10/HLG/DV targets, patches
   scoring.py        accuracy & panel-lottery scores
   meter.py          ArgyllCMS spotread (persistent pty session, one-shot), simulator
@@ -205,15 +336,16 @@ nitpick/
   tvdb/             TV profiles + schema
   report.py         HTML report with SVG charts
 macos/              py2app build (setup.py, entry point, icon drawing)
-tests/              82 tests incl. closed-loop calibration against a simulated TV
+tests/              101 tests incl. closed-loop calibration against a simulated TV
+.github/workflows/  the tests run on every push
 ```
 
-## 9. Status and limits (read this)
+### Status and limits
 
-* **Tested here:** color math, solver, full closed-loop calibration on a simulated TV (SDR, HDR, Samsung and LG styles), the server and UI, report, spotread pty handling (fake spotread), PGenerator protocol (fake server), pattern-file code values (decoded and compared).
-* **Not yet tested on real hardware:** the macOS pattern window (PyObjC/Metal), the Mac HDR path, a real Display Plus HL, a real PGenerator, DV/HDR10+ files on a TV. The wizard's own checks (video-LUT check, HDR signal-path check, re-test loop) are designed to expose problems there.
+* **Tested here:** color math, solver, full closed-loop calibration on a simulated TV (SDR, HDR, Samsung and LG styles), the server and UI, report, spotread pty handling and failures (stand-in spotread), LG network control (stand-in TV), PGenerator protocol (stand-in server), pattern-file code values (decoded and compared).
+* **Not yet tested on real hardware:** a real Display Plus HL, the macOS pattern window (PyObjC/Metal), the Mac HDR path, LG network control on a real TV, a real PGenerator, DV/HDR10+ files on a TV, automatic TV detection. The wizard's own checks (meter check, video-LUT check, HDR signal-path check, re-test loop) are designed to expose problems there.
 * TV menu data comes from manuals and reviews and differs by firmware. Low-confidence entries are marked; enter the values your TV shows if they differ – the solver learns per-click effects either way.
 
-## Credits & licenses
+## Credits and licenses
 
 GPL-3.0-or-later. Includes code from **DisplayCAL** (colormath, EDID parser; GPL-3.0, © Florian Höch and contributors). PGenerator protocol per **pgen_client** (GPL-3.0, quietvoid). Uses **ArgyllCMS** (© Graeme Gill, installed separately) as the meter driver. Dolby Vision is a trademark of Dolby Laboratories; HDR10+ of HDR10+ Technologies, LLC.

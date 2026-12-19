@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/nitpick/nitpick/tvdb/schema.json",
+  "$id": "https://github.com/info-moed/Nitpick/blob/main/nitpick/tvdb/schema.json",
   "title": "Nitpick TV profile",
   "description": "One TV family (brand + model years). Every factual field may carry a confidence (high|moderate|low) and sources; low-confidence entries are shown with a 'verify on your set' badge.",
   "type": "object",

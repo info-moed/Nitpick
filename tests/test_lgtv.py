@@ -294,3 +294,56 @@ def test_each_mode_switches_the_tv_to_its_picture_mode(app):
     assert FakeLGTV.tv["pictureMode"] == "game" and app.session_state()["lgtv"]["picture_mode"] == "game"
     app.start_session(dict(body, mode="sdr_movie"))
     assert FakeLGTV.tv["pictureMode"] == "filmMaker"
+
+
+def test_a_tv_that_forgot_the_pairing_is_asked_again_and_an_automatic_run_never_uses_the_wrong_mode(app, monkeypatch):
+    calls = []
+    real_read = FakeLGTV.read_settings
+
+    def forgot(self, keys):   # says hello, then refuses every setting until it is paired again
+        if not calls:
+            raise lgtv.NotPaired("not registered")
+        return real_read(self, keys)
+    monkeypatch.setattr(FakeLGTV, "read_settings", forgot)
+    monkeypatch.setattr(FakeLGTV, "_forget_pairing", lambda self: calls.append("forgot"))
+    monkeypatch.setattr(FakeLGTV, "connect", FakeLGTV.__mro__[1].connect)   # the real check, over a stand-in link
+    monkeypatch.setattr(FakeLGTV, "_run", lambda self, work: {"modelName": "OLED77C6HUA"})
+    app.lgtv_connect("192.168.1.40")
+    assert calls == ["forgot"]                                      # dropped the old key: the TV asks Allow again
+    monkeypatch.setattr(FakeLGTV, "read_settings", real_read)
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_game", "panel": "woled_tandem",
+                       "accuracy": "quick"})
+    FakeLGTV.ignores = {"pictureMode"}                              # the TV won't leave the Movie picture mode
+    FakeLGTV.tv["pictureMode"] = "expert1"
+    app.run_job("auto")
+    assert wait(app) == "error" and "stayed in picture mode 'expert1'" in app.job["error"]
+    assert not app.session.snapshots                                # nothing was measured, nothing changed
+
+
+def test_an_automatic_run_that_fails_resumes_where_it_stopped(app, monkeypatch):
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    real, seen, failed = app.session.run_step, [], []
+
+    def flaky(step, key=None, progress=None):
+        seen.append(step)
+        if step == "eotf" and not failed:
+            failed.append(1)
+            raise lgtv.NotPaired("The TV no longer accepts Nitpick's connection")
+        return real(step, key, progress=progress)
+    monkeypatch.setattr(app.session, "run_step", flaky)
+    app.run_job("auto")
+    assert wait(app) == "error" and app.session_state()["auto_resume"]["at"].startswith("Gamma")
+    path = app.session_started
+    base = app.session.snapshots["baseline"]["t"]
+    del seen[:]
+    app.run_job("auto", "resume")
+    assert wait(app) == "done", app.job.get("error")
+    assert seen[0] == "eotf" and "baseline" not in seen              # carried on at the step that failed
+    assert app.session.snapshots["baseline"]["t"] == base and app.session_state()["auto_resume"] is None
+    assert {r["step"] for r in app.job["result"]["auto"]} == {"adjust", "wb2", "eotf"}   # the report is whole
+    app.session.app["auto"] = {"parts": [["verify", None]], "done": 0, "report": []}   # stopped again, then reopened
+    app.session.save(str(__import__("nitpick.server", fromlist=["x"]).sessions_dir() / "kept.json"))
+    app.start_session({"resume": "kept.json"})
+    assert app.session_state()["auto_resume"]["at"].startswith("Final")

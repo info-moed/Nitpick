@@ -92,6 +92,10 @@ PICTURE_MODES = {"sdr_movie": ("filmMaker", "expert1", "expert2"), "sdr_game": (
                  "hdr10_movie": ("hdrFilmMaker", "hdrCinema"), "hdr10_game": ("hdrGame",)}
 
 
+class NotPaired(RuntimeError):
+    """The TV no longer accepts Nitpick's pairing (it was reset, or forgot it): it must be allowed again."""
+
+
 class WrongYear(RuntimeError):
     """The TV's multipoint point count doesn't match the chosen model year."""
 
@@ -114,13 +118,33 @@ class LGTV:
             await client.disconnect()
 
     def _run(self, work):
-        return asyncio.run(self._with_client(work))
+        try:
+            return asyncio.run(self._with_client(work))
+        except Exception as e:  # noqa: BLE001
+            if "401" in str(e) or "not registered" in str(e).lower():   # the TV answers, but not to this pairing
+                raise NotPaired("The TV no longer accepts Nitpick's connection (it forgot the pairing). Connect "
+                                "again in the equipment step and choose Allow on the TV.") from e
+            raise
+
+    def _forget_pairing(self):
+        from sqlitedict import SqliteDict   # where bscpylgtv keeps the key, per TV address
+        with SqliteDict(str(self.key_file), autocommit=True) as keys:
+            keys.pop(self.host, None)
 
     def connect(self) -> dict:
+        """Connect and check the TV really lets Nitpick at its settings. A TV that forgot the pairing still says
+        hello, then refuses every setting: then the old key is dropped and the TV asks to Allow again."""
         async def work(c):
             info = await c.get_system_info()
             return info or {}
         info = self._run(work)
+        try:
+            self.read_settings(["pictureMode"])
+        except NotPaired:
+            log.warning("LG %s: the TV forgot the pairing; asking it to allow Nitpick again", self.host)
+            self._forget_pairing()
+            info = self._run(work)   # the TV shows the Allow prompt
+            self.read_settings(["pictureMode"])
         self.model = info.get("modelName") or "LG TV"
         log.info("LG TV at %s connected: %s", self.host, self.model)
         return {"model": self.model}

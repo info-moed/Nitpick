@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from . import __version__, library
 from . import log as logmod
-from .lgtv import WrongYear
+from .lgtv import NotPaired, WrongYear
 from .log import log
 from .meter import (PANELS, MeterConfig, MeterError, SimulatedMeter, best_correction, comparison_corrections,
                     find_corrections, find_spotread, open_meter, probe)
@@ -209,11 +209,14 @@ class App:
                 self.session_started = name[len("autosave-"):]
         self.session.wait_user = self._wait_user
         self.session.app = {"tv_name": self.tv_name, "correction": getattr(self, "correction", None)}
+        if saved and (saved.get("app") or {}).get("auto"):
+            self.session.app["auto"] = saved["app"]["auto"]   # an automatic run that stopped: Resume carries on
         self.lgtv_backup = None   # back up again: this session may be another picture mode
         if not saved and self.tv_name:  # the TV still holds what My TVs saved for this mode
             known = library.last_settings(self.tv_name, mode)
             self.session.set_values({c: v for c, v in known.items() if c in self.session.controls})
         host = library.network(self.tv_name) if self.tv_name and not self.lgtv else None
+        problem = None
         if host and prof.data.get("brand") == "LG" and not self.simulate:   # a TV Nitpick knows: connect by itself
             try:
                 self.lgtv_connect(host, timeout=8)
@@ -221,13 +224,20 @@ class App:
             except Exception as e:  # noqa: BLE001 – off, asleep or a new address: the person connects by hand
                 self.lgtv = None
                 log.warning("could not reach the saved TV %r (%s)", self.tv_name, e)
-        self.tv_picture_mode = None
+                problem = (str(e) if isinstance(e, NotPaired) else
+                           f"Nitpick couldn't reach the TV over the network ({e}). Is it on? Its address may have changed.")
+        self.tv_picture_mode, self.lgtv_problem = None, problem
         if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
             self.lgtv.year = prof.year
             try:   # the picture mode this calibration is for, before anything is read or backed up
                 self.tv_picture_mode = self.lgtv.ensure_picture_mode(mode)
+            except NotPaired as e:   # nothing can be read or set: say so, and don't pretend to be connected
+                log.warning("LG: %s", e)
+                self.lgtv, self.lgtv_problem = None, str(e)
             except Exception as e:  # noqa: BLE001 – the person picks it with the remote (setup checklist)
                 log.warning("could not switch the TV's picture mode (%s)", e)
+                self.lgtv_problem = f"Nitpick couldn't switch the TV's picture mode ({e}). Pick it with the remote."
+        if self.lgtv and prof.data.get("brand") == "LG":
             try:
                 self.lgtv_backup = self.lgtv.backup(self.session.controls, sessions_dir())
                 self.session.set_values(self.lgtv.read(self.session.controls))
@@ -304,7 +314,10 @@ class App:
                 + sum(len(str(v.get("metric"))) for v in s.results.values() if isinstance(v, dict)),
                 "pattern": getattr(self.pattern, "current", None), "meter": getattr(self.meter, "name", None),
                 "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model, "backup": bool(self.lgtv_backup),
-                         "picture_mode": getattr(self, "tv_picture_mode", None)} if self.lgtv else None}
+                         "picture_mode": getattr(self, "tv_picture_mode", None)} if self.lgtv else None,
+                "lgtv_problem": getattr(self, "lgtv_problem", None),
+                "auto_resume": self._resume_label(),
+                "lg_host": library.network(self.tv_name) if getattr(self, "tv_name", "") else None}
 
     # -- prompts ---------------------------------------------------------
     def _wait_user(self, message: str):
@@ -415,6 +428,10 @@ class App:
                     s = self.session   # the HDR session: saved to My TVs below
                 elif step == "auto" and key == "fix":
                     res = self.auto_fix_checklist()
+                elif step == "auto" and key == "resume":
+                    if not s.app.get("auto"):
+                        raise RuntimeError("There is no stopped automatic run to resume.")
+                    res = self.auto_calibrate(resume=True)
                 else:
                     res = self.auto_calibrate(progress) if step == "auto" else s.run_step(step, key, progress=progress)
                 log.info("step %s finished in %.1f s: metric %s, passed %s", step, time.time() - self.job["t0"],
@@ -479,12 +496,16 @@ class App:
                 parts.append((fx["step"], fx.get("key")))
         return self.auto_calibrate(parts=parts + [("verify", None)], phase="Fix")
 
-    def auto_calibrate(self, progress=None, phase: str = "", parts=None) -> dict:
+    def auto_calibrate(self, progress=None, phase: str = "", parts=None, resume: bool = False) -> dict:
         """Every measuring step of this accuracy level in one run, setting each suggestion on the TV and measuring
         again, then the final check. Each step, point and color keeps its best result: a change that doesn't
         help is put back. Needs the LG connection; the setup checklist and meter check stay with the person."""
         s = self.session
         names = dict(STEPS)
+        # before measuring anything: the TV must accept changes, in the picture mode this calibration is for
+        # (otherwise a Game run would measure, and change, the Movie picture mode)
+        self.job["progress"] = {"i": 0, "n": 1, "label": "Checking the TV's connection and picture mode", "eta_s": 0}
+        self.tv_picture_mode = self.lgtv.ensure_picture_mode(s.s.mode)
         ok = {x["id"] for x in s.available_steps() if x["available"]}
         if parts is None:   # the whole accuracy level
             if s.target.hdr and getattr(self, "source", None) in ("mac", "mac_hdr"):
@@ -500,13 +521,20 @@ class App:
                     keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
                             else [None])
                     parts += [(step, k) for k in keys]
-        report, t0, res = [], time.time(), {}
-        for i, (step, key) in enumerate(parts):
+        plan = s.app.get("auto") if resume else None
+        if plan:   # carry on where the last run stopped: what it finished stays as it is
+            parts, report, done0 = [tuple(p) for p in plan["parts"][plan["done"]:]], list(plan.get("report", [])), plan["done"]
+            all_parts = [tuple(p) for p in plan["parts"]]
+        else:
+            report, done0, all_parts = [], 0, list(parts)
+            s.app["auto"] = {"parts": [list(p) for p in all_parts], "done": 0, "phase": phase, "report": []}
+        t0, res = time.time(), {}
+        for i, (step, key) in enumerate(parts, start=done0):
             if s.stop_flag.is_set():
                 raise Stopped()
             name = (f"{phase}: " if phase else "") + names.get(step, step) + (f" – {key}{'%' if step == 'wbmp' else ''}" if key else "")
-            self.job["progress"] = {"i": i, "n": len(parts), "label": name,
-                                    "eta_s": (time.time() - t0) / max(i, 1) * (len(parts) - i)}
+            self.job["progress"] = {"i": i, "n": len(all_parts), "label": name,
+                                    "eta_s": (time.time() - t0) / max(i - done0, 1) * (len(all_parts) - i)}
             def inner(*a, name=name):
                 if len(a) == 3:   # a sweep: patch i of n
                     self.job["progress"].update(label=f"{name}: {a[2].label}", sub={"i": a[0], "n": a[1]})
@@ -525,10 +553,14 @@ class App:
                 report.append(self._auto_live())
             else:
                 report.append(self._auto_fix(step, key))
+            s.app["auto"].update(done=i + 1, report=_jsonable(report))   # a Resume starts after this
             try:
                 s.save(str(sessions_dir() / f"autosave-{self.session_started}.json"))
             except Exception:  # noqa: BLE001
                 log.exception("autosave failed")
+        s.app.pop("auto", None)   # finished: nothing to resume
+        if not res:   # resumed after the final check had already run
+            res = dict(s.results.get("verify") or {})
         res["auto"] = report
         return res
 
@@ -575,6 +607,14 @@ class App:
         res["sdr"] = {"summary": sdr.get("summary"), "scores": sdr.get("scores"), "saved_to": sdr_saved}
         res["hdr_left_on"] = not self.simulate   # the window says to switch it off before SDR again
         return res
+
+    def _resume_label(self) -> dict | None:
+        plan = (self.session.app if self.session else {}).get("auto")
+        if not plan or plan["done"] >= len(plan["parts"]):
+            return None
+        step, key = plan["parts"][plan["done"]]
+        name = dict(STEPS).get(step, step) + (f" – {key}{'%' if step == 'wbmp' else ''}" if key else "")
+        return {"at": name, "done": plan["done"], "total": len(plan["parts"])}
 
     def _auto_fix(self, step: str, key) -> dict:
         s, best, rounds, res, stale = self.session, None, 0, {}, 0
@@ -644,7 +684,7 @@ class App:
         year = s.profile.year if s else None
         tv = LGTV(host.strip(), year, user_dir().parent / "lgtv.sqlite", timeout=timeout)
         info = tv.connect()          # first time: the TV asks to allow the connection
-        self.lgtv = tv
+        self.lgtv, self.lgtv_problem = tv, None
         from .tvdetect import panel_from_model, year_from_model
         out = {"host": tv.host, "model": info["model"], "model_year": year_from_model("LG", info["model"]),
                "panel": panel_from_model("LG", info["model"])}   # exact, where the HDMI data only has a build year

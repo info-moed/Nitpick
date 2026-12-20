@@ -369,3 +369,15 @@ def test_the_automatic_run_can_skip_warm_up(tmp_path, monkeypatch):
     a.skip_warmup = True
     a.auto_calibrate()
     assert "warmup" not in seen and seen[0] == "baseline"
+
+
+def test_nitpick_asks_for_hdr_and_carries_on_by_itself_once_it_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    screens = [{"id": 5, "name": "LG TV", "builtin": False, "hdr_enabled": False}]
+    a = App(simulate=False, list_displays=lambda: screens)
+    assert not a.hdr_wait(5, True)["ok"] and a.prompt["kind"] == "hdr" and "LG TV" in a.prompt["message"]
+    asked = a.prompt
+    assert not a.hdr_wait(5, True)["ok"] and a.prompt is asked      # asked once, not again every second
+    screens[0]["hdr_enabled"] = True                                # the person turned it on
+    assert a.hdr_wait(5, True)["ok"] and a.prompt is None
+    assert not a.hdr_wait(5, False)["ok"] and a.prompt["on"] is False   # back to SDR: asks to turn it off

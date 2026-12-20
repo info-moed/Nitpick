@@ -86,6 +86,12 @@ def settings_from(values: dict, current: dict, year) -> dict:
     return out
 
 
+# The TV picture mode each Nitpick mode calibrates: a mode already in the set is kept (Expert or Filmmaker are both
+# fine for movies); otherwise the first one is chosen. HDR modes only exist while the TV receives an HDR signal.
+PICTURE_MODES = {"sdr_movie": ("filmMaker", "expert1", "expert2"), "sdr_game": ("game",),
+                 "hdr10_movie": ("hdrFilmMaker", "hdrCinema"), "hdr10_game": ("hdrGame",)}
+
+
 class WrongYear(RuntimeError):
     """The TV's multipoint point count doesn't match the chosen model year."""
 
@@ -141,6 +147,22 @@ class LGTV:
                 return
         raise RuntimeError(f"The TV didn't take {', '.join(missed)} (it shows {[got.get(k) for k in missed]}). "
                            "Set them with the remote, or check that the TV is in the picture mode you are calibrating.")
+
+    def ensure_picture_mode(self, mode: str) -> str | None:
+        """Switch the TV to the picture mode this Nitpick mode calibrates (if it isn't in one already). Returns the
+        picture mode the TV shows now, None when this mode has no LG picture mode to choose."""
+        want = PICTURE_MODES.get(mode)
+        now = self.read_settings(["pictureMode"]).get("pictureMode")
+        if not want or now in want:
+            return now
+        log.info("LG %s: switching picture mode %s → %s", self.host, now, want[0])
+        self._send({"pictureMode": want[0]})
+        for wait in (1, 2, 3):   # the TV takes a moment to change picture mode
+            time.sleep(wait)
+            now = self.read_settings(["pictureMode"]).get("pictureMode")
+            if now == want[0]:
+                return now
+        raise RuntimeError(f"The TV stayed in picture mode {now!r} instead of {want[0]!r}.")
 
     def settable(self, cid) -> bool:
         """Whether Nitpick can set this control over the network (Gamma, for one, is a named choice: by hand)."""

@@ -54,7 +54,9 @@ Nitpick keeps the TV's network address under its name in My TVs. Next time you c
 
 With the TV connected, **⚡ Calibrate automatically** (after the meter check, or at the bottom of the setup step) does every measuring step in one go: it measures, sets the change on the TV, measures again until the step is on target, then runs the final check and saves the result in My TVs. A change that doesn't help is put back: after two in a row, the best values found go back on the TV. Settings that can't be set over the network (Gamma, Color, Tint) are listed for you to change by hand if you like.
 
-Tick **Then HDR too** and, once SDR is done and saved, Nitpick turns on HDR for the TV on the Mac. The TV changes to its HDR picture mode by itself, Nitpick checks the Mac's HDR signal, and the same run calibrates HDR10. If macOS doesn't let Nitpick switch HDR on, it asks you to turn it on in System Settings › Displays and waits until it is on. At the end HDR goes back off.
+Tick **Then HDR too** and, once SDR is done and saved, Nitpick asks you – with its own sound – to turn on HDR for the TV in System Settings › Displays. You don't press anything in Nitpick: it sees HDR come on, plays a second sound and carries on. The TV changes to its HDR picture mode, Nitpick checks the Mac's HDR signal, and the same run calibrates HDR10. Before the next SDR calibration it asks you to turn HDR off the same way.
+
+When a mode is done, Nitpick asks whether to continue with the next one – SDR Movie, then SDR Game, then HDR10 Movie and HDR10 Game – and switches the TV to the matching picture mode over the network (an Expert mode is kept for movies). The mode being calibrated, and the TV's picture mode, show at the top right.
 
 - Changes go to the **picture mode and input on screen**.
 - What it sets: 2-point white balance (gains and offsets), multipoint white balance (22 points on 2020, 2021 and 2023–2025 models; 24 points on 2022 and 2026 models), color management (luminance, saturation, hue), OLED Pixel Brightness, Brightness (black level) and Contrast. Gamma is a named choice on LG TVs and stays a manual setting.

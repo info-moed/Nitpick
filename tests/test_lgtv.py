@@ -226,7 +226,7 @@ def test_then_hdr_saves_sdr_and_calibrates_hdr10_in_the_same_run(app):
     app.run_job("auto", "then_hdr")
     assert wait(app) == "done", app.job.get("error")
     res = app.job["result"]
-    assert app.session.s.mode == "hdr10_movie" and res["sdr"]["saved_to"] == "Den room" and not res["hdr_left_on"]
+    assert app.session.s.mode == "hdr10_movie" and res["sdr"]["saved_to"] == "Den room" and not res["hdr_left_on"]   # demo: no Mac switch
     assert [c["mode"] for t in library.load()["tvs"] for c in t["calibrations"]] == ["sdr_movie", "hdr10_movie"]
     assert res["scores"]["accuracy_after"]["score"] > res["scores"]["accuracy_before"]["score"]
 
@@ -283,3 +283,14 @@ def test_a_continued_session_goes_straight_to_adjusting(app):
     assert wait(app) == "done", app.job.get("error")
     assert app.session.snapshots["baseline"]["t"] == before        # the starting point was kept, not measured again
     assert app.job["result"]["scores"]["accuracy_before"]["score"] < app.job["result"]["scores"]["accuracy_after"]["score"]
+
+
+def test_each_mode_switches_the_tv_to_its_picture_mode(app):
+    app.lgtv_connect("192.168.1.40")
+    body = {"tv_id": "lg_oled_2021_2026", "year": 2026, "panel": "woled_tandem", "accuracy": "quick"}
+    app.start_session(dict(body, mode="sdr_movie"))
+    assert FakeLGTV.tv["pictureMode"] == "expert1"                 # Expert is fine for movies: left as it is
+    app.start_session(dict(body, mode="sdr_game"))
+    assert FakeLGTV.tv["pictureMode"] == "game" and app.session_state()["lgtv"]["picture_mode"] == "game"
+    app.start_session(dict(body, mode="sdr_movie"))
+    assert FakeLGTV.tv["pictureMode"] == "filmMaker"

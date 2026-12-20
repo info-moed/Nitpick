@@ -41,12 +41,11 @@ def sessions_dir() -> Path:
 
 
 class App:
-    def __init__(self, simulate: bool = False, mac_patterns=None, list_displays=None, set_hdr=None):
+    def __init__(self, simulate: bool = False, mac_patterns=None, list_displays=None):
         self.db = TVDatabase()
         self.simulate = simulate
         self.mac_patterns = mac_patterns          # callable(display_id) -> PatternOutput, on macOS
         self.list_displays = list_displays or (lambda: [])
-        self.set_hdr = set_hdr or (lambda display_id, on: False)   # the Mac's HDR switch for one screen
         self.hdr_on = lambda display_id: any(d.get("id") == display_id and d.get("hdr_enabled")
                                              for d in self.list_displays())
         self.session: Session | None = None
@@ -165,9 +164,16 @@ class App:
             # otherwise nothing is drawn and the meter reads whatever the TV shows (e.g. a mirrored Nitpick window)
             raise ValueError("No TV screen found. Connect the TV by HDMI as an extended display (not mirrored), "
                              "then start again.")
+        hdr = TARGETS.get(prof.mode(mode).get("target") or "", TARGETS["sdr_movie"]).hdr or mode.startswith(("hdr", "dv", "hlg"))
+        if not self.simulate and source in ("mac", "mac_hdr"):
+            d = int(body["display_id"])
+            if self.hdr_on(d) != hdr:   # the window asks first (hdr_wait); this is for other callers
+                raise ValueError(f"Turn {'on' if hdr else 'off'} HDR for the TV in System Settings › Displays "
+                                 f"(High Dynamic Range), then start again: {MODE_LABELS.get(mode, mode)} needs it "
+                                 f"{'on' if hdr else 'off'}.")
         if self.simulate:
             from .virtualtv import VirtualTV
-            tv = VirtualTV(hdr=TARGETS.get(prof.mode(mode).get("target", ""), TARGETS["sdr_movie"]).hdr or mode.startswith(("hdr", "dv", "hlg")),
+            tv = VirtualTV(hdr=hdr,
                            oled=prof.is_oled)
             self.meter, self.pattern = SimulatedMeter(tv), SimPattern(tv)
             self.sim_tv = tv
@@ -215,8 +221,13 @@ class App:
             except Exception as e:  # noqa: BLE001 – off, asleep or a new address: the person connects by hand
                 self.lgtv = None
                 log.warning("could not reach the saved TV %r (%s)", self.tv_name, e)
+        self.tv_picture_mode = None
         if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
             self.lgtv.year = prof.year
+            try:   # the picture mode this calibration is for, before anything is read or backed up
+                self.tv_picture_mode = self.lgtv.ensure_picture_mode(mode)
+            except Exception as e:  # noqa: BLE001 – the person picks it with the remote (setup checklist)
+                log.warning("could not switch the TV's picture mode (%s)", e)
             try:
                 self.lgtv_backup = self.lgtv.backup(self.session.controls, sessions_dir())
                 self.session.set_values(self.lgtv.read(self.session.controls))
@@ -292,7 +303,8 @@ class App:
                 "results": {k: v for k, v in s.results.items()}, "results_rev": len(s.history) * 1000 + len(s.results)
                 + sum(len(str(v.get("metric"))) for v in s.results.values() if isinstance(v, dict)),
                 "pattern": getattr(self.pattern, "current", None), "meter": getattr(self.meter, "name", None),
-                "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model, "backup": bool(self.lgtv_backup)} if self.lgtv else None}
+                "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model, "backup": bool(self.lgtv_backup),
+                         "picture_mode": getattr(self, "tv_picture_mode", None)} if self.lgtv else None}
 
     # -- prompts ---------------------------------------------------------
     def _wait_user(self, message: str):
@@ -319,6 +331,20 @@ class App:
             s.show(gray(1.0 if not s.target.hdr else 0.58, s.s.bits))
         self.session_body.update(window_pct=s.s.window_pct, patch_x=s.s.patch_x, patch_y=s.s.patch_y)   # HDR follows
         return {"window_pct": s.s.window_pct, "x": s.s.patch_x, "y": s.s.patch_y}
+
+    def hdr_wait(self, display_id: int, on: bool) -> dict:
+        """Ask the person to switch HDR on or off for the TV (System Settings › Displays) and see when they have.
+        Called again and again while waiting: the prompt (and its own sound) appears once and goes when it's done."""
+        ok = self.simulate or self.hdr_on(display_id) == on
+        asking = bool(self.prompt and self.prompt.get("kind") == "hdr")
+        if ok and asking:
+            self.prompt = None
+            log.info("HDR is %s for the TV – carrying on", "on" if on else "off")
+        elif not ok and not asking:
+            name = next((d["name"] for d in self.list_displays() if d.get("id") == display_id), "the TV")
+            self.prompt = {"kind": "hdr", "on": on, "message": f"Turn {'on' if on else 'off'} HDR for {name}: System "
+                           f"Settings › Displays › {name} › High Dynamic Range. Nitpick sees it by itself and carries on."}
+        return {"ok": ok}
 
     def end_session(self, stop: bool = False):
         """Leave the calibration: back to the start screen. Finished steps stay in the autosave. With stop, a running
@@ -491,8 +517,8 @@ class App:
     HDR_AFTER = {"sdr_movie": "hdr10_movie", "sdr_game": "hdr10_game"}
 
     def auto_sdr_then_hdr(self) -> dict:
-        """The automatic SDR run, saved to My TVs, then the Mac's HDR switch on for the TV (the TV changes to its HDR
-        picture mode by itself), the same run in HDR10, and the Mac's HDR switch back off."""
+        """The automatic SDR run, saved to My TVs, then the person turns on HDR for the TV on the Mac (Nitpick asks, sees
+        it and carries on; the TV changes to its HDR picture mode), and the same run in HDR10."""
         hdr_mode = self.HDR_AFTER.get(self.session.s.mode)
         if not hdr_mode or hdr_mode not in self.session.profile.modes():
             raise RuntimeError("There is no HDR10 mode to follow this one.")
@@ -500,24 +526,18 @@ class App:
         sdr_saved = self.save_to_library()
         body = dict(self.session_body, mode=hdr_mode, pattern_source="mac", nits=None)   # an 18 % SDR patch becomes 10 %
         display = body.get("display_id")
-        self.job["progress"] = {"i": 0, "n": 1, "label": "Switching the Mac and the TV to HDR…", "eta_s": 0}
+        self.job["progress"] = {"i": 0, "n": 1, "label": "SDR is saved. Waiting for HDR to be turned on for the TV…",
+                                "eta_s": 0}
         if not self.simulate:
             if display is None:
                 raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR needs the TV as a screen of this Mac.")
-            if not self.set_hdr(int(display), True):   # macOS didn't take it: the person switches it on
-                name = next((d["name"] for d in self.list_displays() if d["id"] == int(display)), "the TV")
-                self._wait_user(f"SDR is done and saved. Now turn on HDR for {name}: System Settings › Displays › "
-                                f"{name} › High Dynamic Range. The TV switches to its HDR picture mode. Then continue.")
+            while not self.hdr_wait(int(display), True)["ok"]:   # the person switches it; Nitpick sees it
                 if self.session.stop_flag.is_set():
+                    self.prompt = None
                     raise Stopped()
-                for _ in range(10):   # the screen takes a moment to report it
-                    if self.hdr_on(int(display)):
-                        break
-                    time.sleep(0.5)
-                else:
-                    raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR is still off for {name}, so HDR "
-                                       "was not calibrated. Turn it on in System Settings › Displays, then start an "
-                                       "HDR10 session.")
+                time.sleep(0.5)
+            time.sleep(3)   # the TV changes to its HDR picture mode
+            self.job["progress"] = {"i": 0, "n": 1, "label": "✓ HDR is on for the TV – carrying on", "eta_s": 0}
         sdr_state = (self.session, self.meter, self.pattern, self.session_started, self.session_body, self.source)
         try:
             self.start_session(body, chained=True)
@@ -525,7 +545,8 @@ class App:
                 log.info("auto: the TV now shows picture mode %r", self.lgtv.read_settings(["pictureMode"]).get("pictureMode"))
             check = self.session.hdr_signal_check()
             if not check.get("ok"):
-                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR stopped: {check.get('message')}")
+                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR stopped: {check.get('message')} "
+                                   "Turn HDR back off for the TV before the next SDR calibration.")
             res = self.auto_calibrate(phase="HDR10")
         except BaseException:   # HDR didn't work out: back to the finished SDR session, not a half-made HDR one
             if self.meter is not sdr_state[1] and hasattr(self.meter, "close"):
@@ -533,12 +554,8 @@ class App:
             (self.session, self.meter, self.pattern, self.session_started, self.session_body, self.source) = sdr_state
             self.session.stop_flag.clear()
             raise
-        finally:
-            hdr_left_on = not self.simulate and display is not None and not self.set_hdr(int(display), False)
-            if hdr_left_on:
-                log.warning("auto: couldn't turn the Mac's HDR back off for the TV")
         res["sdr"] = {"summary": sdr.get("summary"), "scores": sdr.get("scores"), "saved_to": sdr_saved}
-        res["hdr_left_on"] = hdr_left_on   # the window says to switch it off by hand
+        res["hdr_left_on"] = not self.simulate   # the window says to switch it off before SDR again
         return res
 
     def _auto_fix(self, step: str, key) -> dict:
@@ -868,6 +885,8 @@ def make_handler(app: App, token: str | None = None):
                     return self._send(200, {"saved": str(app.diagnostics())})
                 if path == "/api/patch":
                     return self._send(200, app.set_patch(b))
+                if path == "/api/hdr":
+                    return self._send(200, app.hdr_wait(int(b["display_id"]), bool(b.get("on"))))
                 if path == "/api/session/end":
                     app.end_session(stop=bool(b.get("stop")))
                     return self._send(200, {"ok": True})

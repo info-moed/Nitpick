@@ -58,7 +58,7 @@ def main(argv=None):
                 w = windows[display_id] = mp.MacPatternWindow(display_id)
             return w
 
-        app = App(simulate=a.simulate, mac_patterns=factory, list_displays=mp.list_displays, set_hdr=mp.set_hdr)
+        app = App(simulate=a.simulate, mac_patterns=factory, list_displays=mp.list_displays)
         serve(app, a.port, open_browser=not desktop and not a.no_browser, token=token)
         if a.no_browser and sys.stdout.isatty():  # to the Terminal only: the link holds the launch secret, so it stays out of the log
             print(f"Nitpick running at {app.url}", flush=True)

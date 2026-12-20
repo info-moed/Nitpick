@@ -274,23 +274,27 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
             self.activity = None
 
         prompt = app.prompt.get("message") if app.prompt else None
+        kind = app.prompt.get("kind") if app.prompt else None
         job = (state, app.job.get("t0"))
         if prompt and prompt != self.last_prompt:
-            self._call_user()
+            self._call_user("Submarine" if kind == "hdr" else "Glass")   # HDR has its own sound
+        elif not prompt and getattr(self, "last_kind", None) == "hdr":
+            self._call_user("Hero", attention=False)   # HDR switched as asked: carrying on
         elif (self.last_job and self.last_job[0] == "running" and state in ("done", "error")
               and job[1] == self.last_job[1] and app.job.get("t0") and Foundation.NSDate.date().timeIntervalSince1970() - app.job["t0"] > 15):
             self._call_user()   # a long step just finished
-        self.last_prompt, self.last_job = prompt, job
+        self.last_prompt, self.last_job, self.last_kind = prompt, job, kind
         AppKit.NSApp.dockTile().setBadgeLabel_("!" if prompt else "")
 
     @objc.python_method
-    def _call_user(self):
+    def _call_user(self, sound: str = "Glass", attention: bool = True):
         if self.selftest:  # tests make no sound
             return
-        snd = AppKit.NSSound.soundNamed_("Glass")
+        snd = AppKit.NSSound.soundNamed_(sound)
         if snd:
             snd.play()
-        AppKit.NSApp.requestUserAttention_(AppKit.NSInformationalRequest)
+        if attention:
+            AppKit.NSApp.requestUserAttention_(AppKit.NSInformationalRequest)
 
     # -- WKUIDelegate ------------------------------------------------------
     def webView_createWebViewWithConfiguration_forNavigationAction_windowFeatures_(self, wv, cfg, action, feats):

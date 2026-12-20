@@ -115,3 +115,25 @@ def test_the_plugged_in_tv_is_recognised_by_its_edid(app):
     library.save({"tvs": [{"id": "a", "name": "Den room", "brand": "LG", "year": 2025, "calibrations": cal}]})
     assert library.by_edid(tv("fp-new"))["name"] == "Den room"       # saved before fingerprints: the only one
     assert library.by_edid(tv("fp-new", 2023)) is None
+
+
+def test_the_summary_shows_before_and_after_per_mode_and_what_changed(app):
+    from nitpick import summary
+    from nitpick.server import sessions_dir
+    finish(app)                                            # the demo TV, deliberately off target
+    app.session.set_values({"wb2.r_gain": -9})            # a change between the starting point and the final check
+    for step in ("verify",):
+        app.run_job(step)
+        while app.job["state"] == "running":
+            time.sleep(0.05)
+    tv = library.summary()[0]
+    rows = list(__import__("csv").DictReader(summary.to_csv(tv, sessions_dir()).splitlines()))
+    score = next(r for r in rows if r["kind"] == "score")
+    assert score["before"] and score["after"] and score["change"][0] in "+-"
+    gray = next(r for r in rows if r["item"].startswith("Gray error, average"))
+    assert gray["before"] and gray["after"] and gray["change"].endswith(("better", "worse", "same"))
+    red = next(r for r in rows if r["kind"] == "setting" and r["item"] == "Red High")
+    assert (red["before"], red["after"], red["change"]) == ("0", "-9", "-9")   # from the TV's starting value
+    assert all(r["menu_path"] for r in rows if r["kind"] == "setting")
+    page = summary.to_html(tv, sessions_dir())
+    assert "Accuracy before and after" in page and "What Nitpick changed" in page

@@ -346,6 +346,19 @@ class App:
                            f"Settings › Displays › {name} › High Dynamic Range. Nitpick sees it by itself and carries on."}
         return {"ok": ok}
 
+    def export_summary(self, tv_id: str) -> dict:
+        """The TV's summary page and its CSV, saved to the Downloads folder."""
+        from . import summary
+        tv = next(t for t in library.load()["tvs"] if t["id"] == tv_id)
+        folder = Path.home() / "Downloads"
+        folder.mkdir(exist_ok=True)
+        name = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in tv["name"]).strip() or "TV"
+        stem = folder / f"Nitpick {name} {time.strftime('%Y-%m-%d')}"
+        page, sheet = stem.with_suffix(".html"), stem.with_suffix(".csv")
+        page.write_text(summary.to_html(tv, sessions_dir()), encoding="utf-8")
+        sheet.write_text(summary.to_csv(tv, sessions_dir()), encoding="utf-8")
+        return {"page": str(page), "csv": str(sheet)}
+
     def end_session(self, stop: bool = False):
         """Leave the calibration: back to the start screen. Finished steps stay in the autosave. With stop, a running
         step is stopped first (Home always works); without, it is refused."""
@@ -828,6 +841,14 @@ def make_handler(app: App, token: str | None = None):
                         int(q.get("lines", ["200"])[0]), q.get("problems", ["0"])[0] == "1")})
                 if path == "/api/tvs":
                     return self._send(200, {"tvs": library.summary()})
+                if path == "/api/tvs/summary":   # the page; ?csv=1 for the spreadsheet
+                    from urllib.parse import parse_qs
+                    from . import summary
+                    q = parse_qs(urlparse(self.path).query)
+                    tv = next(t for t in library.load()["tvs"] if t["id"] == q["id"][0])
+                    if q.get("csv"):
+                        return self._send(200, summary.to_csv(tv, sessions_dir()).encode(), "text/csv")
+                    return self._send(200, summary.to_html(tv, sessions_dir()), "text/html")
                 if path == "/api/report":
                     if not app.session:
                         raise RuntimeError(NO_SESSION)
@@ -887,6 +908,8 @@ def make_handler(app: App, token: str | None = None):
                     return self._send(200, app.set_patch(b))
                 if path == "/api/hdr":
                     return self._send(200, app.hdr_wait(int(b["display_id"]), bool(b.get("on"))))
+                if path == "/api/tvs/export":
+                    return self._send(200, app.export_summary(b["id"]))
                 if path == "/api/session/end":
                     app.end_session(stop=bool(b.get("stop")))
                     return self._send(200, {"ok": True})

@@ -99,6 +99,17 @@ def remember_network(name: str, host: str, model: str | None = None):
         save(lib)
 
 
+def measured(snapshot: dict) -> dict | None:
+    """The numbers a summary shows, from a before/after sweep."""
+    s = (snapshot or {}).get("summary")
+    if not s:
+        return None
+    pick = lambda k, f: (s.get(k) or {}).get(f)   # noqa: E731
+    return {"gray_de": pick("gray_de", "avg"), "gray_de_max": pick("gray_de", "max"), "color_de": pick("color_de", "avg"),
+            "color_de_max": pick("color_de", "max"), "gamma": s.get("avg_gamma"), "white_nits": snapshot.get("Lw"),
+            "peak_nits": snapshot.get("hdr_peak")}
+
+
 def by_edid(detected) -> dict | None:
     """The saved TV that is plugged in now: by its EDID fingerprint, or else the only saved TV of that brand and
     model year (TVs saved before Nitpick kept fingerprints)."""
@@ -131,6 +142,8 @@ def _record(lib, session, name, model, correction, report, edid_id=None) -> dict
     if edid_id and edid_id not in tv.setdefault("edid", []):
         tv["edid"].append(edid_id)
     final = session.snapshots.get("final") or {}
+    base = session.snapshots.get("baseline") or {}
+    before_values = base.get("values") or {}   # what the TV had when the starting point was measured
     sc = session.scores()
     acc_b, acc_a, panel = sc.get("accuracy_before") or {}, sc.get("accuracy_after") or {}, sc.get("panel") or {}
     tv["calibrations"].append({
@@ -141,7 +154,9 @@ def _record(lib, session, name, model, correction, report, edid_id=None) -> dict
                       for c in (session.final_checklist(final) if final.get("rows") else [])],
         "white_nits": session.Lw, "hdr_peak": session.hdr_peak, "correction": correction, "report": report,
         "settings": [{"cid": c.cid, "label": c.label, "path": c.path, "value": session.values[c.cid],
-                      "changed": session.values[c.cid] != c.default} for c in session.controls.values()],
+                      "before": before_values.get(c.cid), "changed": session.values[c.cid] != c.default}
+                     for c in session.controls.values()],
+        "measured": {"before": measured(base), "after": measured(final)},
     })
     save(lib)
     return tv

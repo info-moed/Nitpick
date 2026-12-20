@@ -345,3 +345,27 @@ def test_home_ends_the_session_but_not_while_measuring(app):
     assert wait(app) == "stopped"
     app.end_session()
     assert app.session is None and not app.session_state()["active"] and app.job["state"] == "idle"
+
+
+def test_a_warm_tv_finishes_warm_up_after_a_steady_minute(app, monkeypatch):
+    import nitpick.workflow as wf
+    app.session.meter.noise = 0
+    monkeypatch.setattr(app.session.stop_flag, "wait", lambda s: None)   # no real waiting between readings
+    res = app.session.run_warmup(minutes=15)
+    assert len(res["series"]) == wf.Session.WARM_STEADY
+
+
+def test_the_automatic_run_can_skip_warm_up(tmp_path, monkeypatch):
+    from nitpick import lgtv
+    import tests.test_lgtv as T
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(lgtv, "LGTV", T.FakeLGTV)
+    T.FakeLGTV.tv = {"pictureMode": "expert1"}
+    a = App(simulate=True)
+    a.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "accuracy": "thorough"})
+    a.lgtv = T.FakeLGTV("192.168.1.40", 2026, tmp_path / "k")
+    seen = []
+    monkeypatch.setattr(a.session, "run_step", lambda step, key=None, progress=None: seen.append(step) or {"passed": True})
+    a.skip_warmup = True
+    a.auto_calibrate()
+    assert "warmup" not in seen and seen[0] == "baseline"

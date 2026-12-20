@@ -41,7 +41,10 @@ table{border-collapse:collapse;width:100%;font-size:.83rem}td,th{border-bottom:1
 .cellgrid{display:grid;gap:4px;margin:12px auto;width:240px;aspect-ratio:16/9}.cellgrid i{background:var(--line);border-radius:3px}.cellgrid i.on{background:var(--acc)}
 .chips button{margin:3px;padding:5px 10px;font-size:.82rem;border-radius:16px}.chips .pass::before{content:"✓ ";color:var(--ok)}.chips .fail::before{content:"⚠ ";color:var(--warn)}.chips .cur{outline:2px solid var(--acc)}
 .gauge{text-align:center}.gauge svg{width:190px;height:120px}.gauge .n{font-size:2.4rem;font-weight:800;margin-top:-62px}.gauge .l{color:var(--mut);font-size:.85rem;margin-top:22px}
-progress{width:100%;height:10px}.sticky{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;box-shadow:0 -6px 12px -8px #0003}
+progress{width:100%;height:10px}.pbar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:6px 0}.pbar i{display:block;height:100%;background:var(--acc,#7c9cff);border-radius:6px;transition:width .5s}
+.pbar.busy i{width:30%;animation:slide 1.4s ease-in-out infinite}@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+.pulse{display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;vertical-align:middle;animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.pbar.busy i,.pulse{animation:none}}.sticky{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;box-shadow:0 -6px 12px -8px #0003}
 .wrap{padding-bottom:30px}
 .expert-only{display:none}body.lvl-expert .expert-only{display:block}body.lvl-expert span.expert-only,body.lvl-expert button.expert-only{display:inline-block}
 body.lvl-guided .adv{display:none}kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:.8rem}
@@ -380,13 +383,25 @@ let RUNNING=false;window.addEventListener('unhandledrejection',e=>{e.preventDefa
 async function run(){if(RUNNING){toast('Still measuring – one moment…');return}RUNNING=true;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=true);const key=CUR=='uniformity'?($('grid')?$('grid').value:3):KEY;try{await api('/api/run',{step:CUR,key});}catch(e){RUNNING=false;return}poll();}
 function poll(as){clearInterval(POLL);RUNNING=true;const step=as||CUR,key=as?null:KEY;POLL=setInterval(async()=>{let j;try{j=await api('/api/job')}catch(e){return}
  if(j.prompt)showPrompt(j);else if($('modal').dataset.kind=='prompt'){closeModal();$('modal').dataset.kind='';}
- if(j.state=='running'){const p=j.progress;if($('prog'))$('prog').innerHTML=(p&&p.n?`<progress max="${p.n}" value="${p.i}"></progress><p class="small mut">${p.i} of ${p.n} · ${esc(p.label)} · about ${Math.max(1,Math.round(p.eta_s/60))} min left</p>`:`<p class="mut">⏳ Measuring${j.pattern&&j.pattern.label?': '+esc(j.pattern.label):''}… keep the meter still.</p>`)+'<button onclick="stopJob()">■ Stop</button>';}
+ if(j.state=='running'&&$('prog'))$('prog').innerHTML=progHtml(j);
  else{clearInterval(POLL);RUNNING=false;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=false);if($('prog'))$('prog').innerHTML='';if(j.state=='error'){$('result')&&($('result').innerHTML=vbox(['bad','✗','Something went wrong'],esc(j.error))+(j.diagnostics?`<p class="small">Nitpick stopped here and saved the details: <code>${esc(j.diagnostics.replace(/^\/Users\/[^/]+/,'~'))}</code>. An assistant connected over MCP can read them with <code>nitpick_log</code>.</p>`:'<p><button onclick="saveDiag()">Save diagnostics</button> <span class="small mut">a file with the details, safe to share</span></p>'));return}
   if(j.state=='stopped'){$('result')&&($('result').innerHTML=vbox(['warn','■','Stopped'],'Nothing from this run was kept. Measure again when you’re ready.'));return}
   if(j.saved_to)toast(`Saved to “${j.saved_to}” in My TVs`,'ok');
   if(j.state=='done'&&j.step=='auto'&&step=='auto'){STATE=await api('/api/state');REV=STATE.results_rev;LAST={};adoptResults();LAST['verify:null']=j.result;CUR='verify';KEY=null;render();return}
   if(j.state=='done'&&j.step==step){LAST[step+':'+key]=j.result;STATE=await api('/api/state');REV=STATE.results_rev;if(CUR==step&&KEY==key){render();}
    if(G()&&j.result.passed&&['wb2','eotf','wbmp','cms','levels'].includes(step))toast('✓ Done – press Next →','ok');}}},600);}
+const mmss=s=>{s=Math.max(0,Math.round(s));return s>=3600?Math.floor(s/3600)+' h '+Math.round(s%3600/60)+' min':s>=60?Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s':s+' s';};
+function progHtml(j){const p=j.progress||{},now=j.now||Date.now()/1000,el=now-(j.t0||now),auto=j.step=='auto';
+ const bar=(v,n,txt)=>`<div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${v}" aria-label="${esc(txt)}"><i style="width:${n?Math.min(100,v/n*100):0}%"></i></div>`;
+ let h='';
+ if(p.n){const label=auto?`Step ${Math.min(p.i+1,p.n)} of ${p.n}`:`${p.i} of ${p.n}`;
+  h+=`<div class="small"><b>${auto?'Overall':'Progress'}</b> · ${label}${p.eta_s>5?' · about '+mmss(p.eta_s)+' left':''}</div>${bar(auto?p.i:p.i,p.n,label)}`;}
+ if(p.label)h+=`<p class="small" style="margin:8px 0 4px">${esc(p.label)}</p>`;
+ if(p.sub&&p.sub.n)h+=bar(p.sub.i,p.sub.n,p.label||'')+`<div class="small mut">${p.sub.secs?mmss(p.sub.i)+' of at most '+mmss(p.sub.n):p.sub.i+' of '+p.sub.n+' patches'}</div>`;
+ if(!p.n&&!p.label)h+=`<p class="mut">⏳ Measuring${j.pattern&&j.pattern.label?': '+esc(j.pattern.label):''}… keep the meter still.</p><div class="pbar busy"><i></i></div>`;
+ const age=j.last_read&&j.last_read>=(j.t0||0)?now-j.last_read:el;   // since the last meter reading (or the start)
+ const [cls,txt]=j.prompt?['ok','Waiting for you']:age<45?['ok',`Measuring – last reading ${mmss(age)} ago`]:age<120?['warn',`Waiting for the meter (${mmss(age)}) – dark patches can take a while`]:['bad',`No reading for ${mmss(age)} – check the meter is plugged in and on the screen, or Stop and try again`];
+ return h+`<p class="small ${cls}" style="margin-top:8px"><span class="pulse ${cls}"></span> ${txt} · running ${mmss(el)}</p><button onclick="stopJob()">■ Stop</button>`;}
 function showPrompt(j){const pr=j.prompt;if($('modal').dataset.seq==pr.message&&$('modal').style.display=='flex')return;$('modal').dataset.seq=pr.message;$('modal').dataset.kind='prompt';
  let grid='';const pos=j.pattern&&j.pattern.pos;if(CUR=='uniformity'&&pos){const n=+(($('grid')||{}).value||3);grid=`<div class="cellgrid" style="grid-template-columns:repeat(${n},1fr)">${Array.from({length:n*n},(_,k)=>{const x=(k%n+.5)/n,y=(Math.floor(k/n)+.5)/n;return `<i class="${Math.abs(x-pos[0])<.01&&Math.abs(y-pos[1])<.01?'on':''}"></i>`}).join('')}</div>`;}
  if(pr.kind=='patch'){const loc=(pr.location||'').split('/');
@@ -411,10 +426,11 @@ const hdrNext=()=>{const m=HDR_AFTER[STATE.settings.mode];return m&&STATE.profil
 function autoBox(){if(!STATE||!STATE.lgtv)return '';const e=STATE.estimate[STATE.settings.accuracy],h=hdrNext();
  return `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">⚡ Calibrate automatically</h2><p>Your LG is connected, so Nitpick can do the rest in one run: it measures, sets each change on the TV, measures again, and finishes with the final check – no clicks in between. A change that doesn’t help is put back.</p>
  ${h?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" id="thenhdr" ${store.get('thenHdrV2',false)?'checked':''} onchange="store.set('thenHdrV2',this.checked)"><div><div class="what">Then HDR too</div><div class="hint">When SDR is done and saved, Nitpick turns on HDR for the TV on the Mac, the TV switches to its HDR picture mode, and the same run calibrates ${esc(INFO.modes[h]||h)}. HDR goes back off at the end. Takes about as long again.</div></div></label>`:''}
+ ${STATE.steps.some(x=>x.id=='warmup'&&x.available)?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" ${store.get('skipWarm',false)?'checked':''} onchange="store.set('skipWarm',this.checked)"><div><div class="what">The TV has been on for a while – skip the warm-up</div><div class="hint">Otherwise Nitpick reads a gray patch until the brightness stops changing: about a minute on a warm TV, at most ${e.warmup_min} min on a cold one.</div></div></label>`:''}
  <p class="small mut">Takes about ${Math.round(e.machine_minutes)} min${h?' for SDR':''}. Keep the meter still on the screen. Stop any time; every finished step is kept.</p><button class="p big" onclick="runAuto()">⚡ Calibrate automatically</button></div>`;}
 async function runAuto(){if(RUNNING){toast('Still measuring – one moment…');return}if(!LAST['metercheck:null']&&!confirm('Run the meter check first? It catches a meter that is off the screen. Press Cancel to run it, OK to start anyway.')){go('metercheck');return}
  const thenHdr=!!(hdrNext()&&store.get('thenHdrV2',false));
- go('verify');RUNNING=true;try{await api('/api/run',{step:'auto',key:thenHdr?'then_hdr':null})}catch(e){RUNNING=false;return}toast('Calibrating automatically – Nitpick beeps when it’s done');poll('auto');}
+ go('verify');RUNNING=true;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=true);try{await api('/api/run',{step:'auto',key:thenHdr?'then_hdr':null,skip_warmup:store.get('skipWarm',false)})}catch(e){RUNNING=false;return}toast('Calibrating automatically – Nitpick beeps when it’s done');poll('auto');}
 function sdrBlock(sdr){if(!sdr)return '';const sc=sdr.scores||{},b=sc.accuracy_before,a=sc.accuracy_after;
  return vbox(['ok','✓','SDR was calibrated first and saved'],`${b&&a?`Accuracy ${Math.round(b.score)} → ${Math.round(a.score)}. `:''}Saved in My TVs as “${esc(sdr.saved_to||'')}”. The scores above are for HDR10.`);}
 function hdrOffNote(res){return res.hdr_left_on?`<p class="small warn">ⓘ HDR is still on for the TV on the Mac. Turn it off in System Settings › Displays when you go back to SDR.</p>`:'';}

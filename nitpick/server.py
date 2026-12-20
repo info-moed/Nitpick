@@ -341,6 +341,8 @@ class App:
         self.job, self.prompt = {"state": "idle"}, None
 
     # -- jobs --------------------------------------------------------------
+    skip_warmup = False   # the person says the TV has been on for a while
+
     def run_job(self, step: str, key=None):
         if self.job.get("state") == "running":
             raise RuntimeError("A measurement is already running")
@@ -449,7 +451,8 @@ class App:
             parts = []
             continued = bool(s.snapshots.get("baseline"))   # a continued session: its "before" is already measured
             for step in s.acc["steps"]:
-                if step in ok and not (continued and step in ("warmup", "baseline")):
+                skip = (continued and step in ("warmup", "baseline")) or (step == "warmup" and self.skip_warmup)
+                if step in ok and not skip:
                     keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
                             else [None])
                     parts += [(step, k) for k in keys]
@@ -460,8 +463,17 @@ class App:
             name = (f"{phase}: " if phase else "") + names.get(step, step) + (f" – {key}{'%' if step == 'wbmp' else ''}" if key else "")
             self.job["progress"] = {"i": i, "n": len(parts), "label": name,
                                     "eta_s": (time.time() - t0) / max(i, 1) * (len(parts) - i)}
-            inner = lambda *a, name=name: (self.job["progress"].update(  # noqa: E731
-                label=f"{name}: {a[2].label} ({a[0]} of {a[1]})") if len(a) == 3 else None)
+            def inner(*a, name=name):
+                if len(a) == 3:   # a sweep: patch i of n
+                    self.job["progress"].update(label=f"{name}: {a[2].label}", sub={"i": a[0], "n": a[1]})
+                elif a and a[0]:   # warm-up: the readings so far
+                    ys = [y for _, y in a[0][-s.WARM_STEADY:]]
+                    change = (max(ys) - min(ys)) / max(sum(ys) / len(ys), 1e-6) * 100
+                    left = max(0.0, s.acc["warmup_min"] * 60 - (a[0][-1][0] - a[0][0][0]))
+                    self.job["progress"].update(label=f"{name}: brightness moving {change:.1f}% – done when under 0.5% "
+                                                      f"for a minute", sub={"i": a[0][-1][0] - a[0][0][0],
+                                                                            "n": s.acc["warmup_min"] * 60, "secs": True},
+                                                eta_s=left)
             log.info("auto: %s", name)
             if step in ("warmup", "baseline", "verify"):
                 res = s.run_step(step, None, progress=inner)
@@ -789,7 +801,9 @@ def make_handler(app: App, token: str | None = None):
                     return self._send(200, app.session_state())
                 if path == "/api/job":
                     return self._send(200, {**app.job, "prompt": app.prompt, "live": app.live_data if app.live else None,
-                                            "pattern": getattr(app.pattern, "current", None)})
+                                            "pattern": getattr(app.pattern, "current", None),
+                                            "now": time.time(),   # with t0 and last_read: elapsed and "last reading … ago"
+                                            "last_read": getattr(app.session, "last_read_t", None)})
                 if path == "/api/log":
                     from urllib.parse import parse_qs
                     q = parse_qs(urlparse(self.path).query)
@@ -823,6 +837,7 @@ def make_handler(app: App, token: str | None = None):
                 if path == "/api/session":
                     return self._send(200, app.start_session(b))
                 if path == "/api/run":
+                    app.skip_warmup = bool(b.get("skip_warmup"))
                     return self._send(200, app.run_job(b["step"], b.get("key")))
                 if path == "/api/live":
                     (app.start_live() if b.get("on") else app.stop_live())

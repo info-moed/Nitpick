@@ -166,6 +166,7 @@ class Session:
         self.lock = threading.RLock()
         self._last_insert = time.time()
         self.stop_flag = threading.Event()
+        self.last_read_t: float | None = None
         self.wait_user = lambda message: None   # UI hook: block until the user confirms (e.g. meter moved)
         self.ab_corrections: list = []          # [(label, path)] the meter check compares the chosen correction with
         self.uniformity: dict | None = None
@@ -259,6 +260,7 @@ class Session:
                             raise
                         log.warning("reading %s failed (%s); reading it again", p.pid, e)
                 self.read_times.append((time.time() - t0, p.level))
+                self.last_read_t = time.time()   # the window shows how long ago: waiting or hanging
                 raw.append(np.array(r.XYZ, float))
             arr = np.array(raw)
             if len(arr) >= 5:  # trimmed mean on luminance
@@ -562,18 +564,23 @@ class Session:
         return out
 
     # --- warm-up ------------------------------------------------------
-    def run_warmup(self, minutes: float | None = None, interval_s: float = 30, progress=None) -> dict:
+    WARM_STEADY = 6   # readings in a row (a minute) within 0.5 %: the panel is warm
+
+    def run_warmup(self, minutes: float | None = None, interval_s: float = 10, progress=None) -> dict:
+        """Until the panel is steady (a TV that has been on is warm after a minute), at most the profile's minutes.
+        The measuring patch, not a full screen: an OLED dims a static full-screen gray by itself, which never
+        reads as steady."""
         minutes = self.acc["warmup_min"] if minutes is None else minutes
-        p = gray(0.5 if not self.target.hdr else 0.5, self.s.bits)
+        p = gray(0.5, self.s.bits)
         t_end = time.time() + minutes * 60
         series = []
         while time.time() < t_end and not self.stop_flag.is_set():
-            m = self.measure(p, reads=1, settle=0.2, window=100 if self.profile.is_oled else self.s.window_pct)
+            m = self.measure(p, reads=1, settle=0.2)
             series.append((time.time(), m.XYZ[1]))
             if progress:
                 progress(series)
-            if len(series) >= 10:
-                recent = [v for _, v in series[-10:]]
+            if len(series) >= self.WARM_STEADY:
+                recent = [v for _, v in series[-self.WARM_STEADY:]]
                 if (max(recent) - min(recent)) / max(np.mean(recent), 1e-6) < 0.005:
                     break
             self.stop_flag.wait(interval_s)  # Stop ends warm-up early (that's all stopping it means)

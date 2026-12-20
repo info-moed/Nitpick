@@ -32,6 +32,9 @@ setup(
             "NSHighResolutionCapable": True,
             "NSHumanReadableCopyright": "GPL-3.0-or-later. Includes DisplayCAL code (GPL-3.0).",
             "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},  # UI is served from 127.0.0.1
+            # without it macOS never asks, and every LG or PGenerator connection fails with "No route to host"
+            "NSLocalNetworkUsageDescription": "Nitpick connects to your LG TV or PGenerator on your home network "
+                                              "to read and set picture settings.",
         },
     }},
 )

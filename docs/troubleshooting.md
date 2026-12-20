@@ -34,4 +34,4 @@ An assistant connected through the [MCP server](mcp.md) can follow the same trai
 | "No meter found" | `spotread -?` in Terminal should list the meter as a USB device. Avoid unpowered USB hubs. |
 | The meter check says it barely sees light | The meter must be flat on the middle of the screen, facing it, with the test patch under it. |
 | Readings jump | Tape the cable so the meter can't move; keep the room light steady. |
-| LG connection fails | TV and Mac on the same network; the TV's IP address is right; choose Allow on the TV the first time. |
+| LG connection fails ("No route to host") | macOS blocks the app from your home network until you allow it: choose **Allow** when macOS asks, or turn Nitpick on in System Settings › Privacy & Security › Local Network. Also check the TV and Mac are on the same network, the TV's IP address is right, and choose Allow on the TV the first time. |

@@ -46,7 +46,8 @@ def detect() -> list[dict]:
         brand = d.get("manufacturer", d.get("manufacturer_id"))
         name = d.get("monitor_name") or d.get("ascii") or ""
         out.append({"brand": brand, "name": name, "edid_year": d.get("year_of_manufacture"),
-                    "model_year": year_from_model(brand, name)})
+                    "model_year": year_from_model(brand, name),
+                    "edid_id": d.get("hash")})   # differs per TV (its EDID holds a serial number), stable per TV
     return out
 
 

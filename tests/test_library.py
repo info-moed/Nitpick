@@ -103,3 +103,15 @@ def test_a_damaged_my_tvs_file_is_set_aside_not_overwritten(app):
     library.path().write_text('{"tvs": [', encoding="utf-8")
     assert library.load() == {"tvs": []}
     assert library.path().with_name(library.path().name + ".bad").read_text(encoding="utf-8") == '{"tvs": ['
+
+
+def test_the_plugged_in_tv_is_recognised_by_its_edid(app):
+    cal = [{"date": 1.0, "mode": "sdr_movie", "settings": []}]
+    library.save({"tvs": [{"id": "a", "name": "Den room", "brand": "LG", "year": 2025, "edid": ["fp-den"], "calibrations": cal},
+                          {"id": "b", "name": "Kitchen", "brand": "LG", "year": 2025, "edid": ["fp-kitchen"], "calibrations": cal}]})
+    tv = lambda fp, year=2025: [{"brand": "LG", "edid_id": fp, "edid_year": year, "model_year": None}]  # noqa: E731
+    assert library.by_edid(tv("fp-kitchen"))["name"] == "Kitchen"
+    assert library.by_edid(tv("fp-new")) is None                     # two LG 2025 sets: a guess would be wrong
+    library.save({"tvs": [{"id": "a", "name": "Den room", "brand": "LG", "year": 2025, "calibrations": cal}]})
+    assert library.by_edid(tv("fp-new"))["name"] == "Den room"       # saved before fingerprints: the only one
+    assert library.by_edid(tv("fp-new", 2023)) is None

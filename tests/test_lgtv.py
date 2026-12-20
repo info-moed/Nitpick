@@ -237,3 +237,17 @@ def test_the_tvs_network_address_is_kept_under_its_name(app):
     assert library.network("Den room") == "192.168.1.40" and library.network("den room ") == "192.168.1.40"
     app.lgtv_connect("192.168.1.41", "Den room")                  # the router gave it a new address
     assert library.network("Den room") == "192.168.1.41" and len(library.load()["tvs"]) == 1
+
+
+def test_after_a_quick_check_only_what_it_found_is_fixed(app):
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    app.run_job("verify")
+    assert wait(app) == "done"
+    todo = [c["fix"]["step"] for c in app.job["result"]["checklist"] if c["status"] != "reference" and c["fix"]]
+    assert todo                                                     # the demo TV starts off target
+    app.run_job("auto", "fix")
+    assert wait(app) == "done", app.job.get("error")
+    res = app.job["result"]
+    assert {r["step"] for r in res["auto"]} <= set(todo) and res["checklist"]   # then the final check again

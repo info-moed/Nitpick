@@ -99,14 +99,27 @@ def remember_network(name: str, host: str, model: str | None = None):
         save(lib)
 
 
+def by_edid(detected) -> dict | None:
+    """The saved TV that is plugged in now: by its EDID fingerprint, or else the only saved TV of that brand and
+    model year (TVs saved before Nitpick kept fingerprints)."""
+    tvs = [t for t in load()["tvs"] if t.get("calibrations")]
+    ids = {d.get("edid_id") for d in detected if d.get("edid_id")}
+    hit = next((t for t in tvs if ids & set(t.get("edid") or [])), None)
+    if hit or not detected:
+        return hit
+    same = [t for t in tvs if not t.get("edid") and any(
+        t.get("brand") == d.get("brand") and t.get("year") in (d.get("model_year"), d.get("edid_year")) for d in detected)]
+    return same[0] if len(same) == 1 else None
+
+
 def record(session, name: str, model: str | None = None, correction: str | None = None,
-           report: str | None = None) -> dict:
+           report: str | None = None, edid_id: str | None = None) -> dict:
     """Save a finished calibration under the TV's name (created on first use). Returns the TV entry."""
     with _lock:
-        return _record(load(), session, name, model, correction, report)
+        return _record(load(), session, name, model, correction, report, edid_id)
 
 
-def _record(lib, session, name, model, correction, report) -> dict:
+def _record(lib, session, name, model, correction, report, edid_id=None) -> dict:
     name = name.strip() or f"{session.profile.data.get('brand', '')} TV".strip()
     tv = find(lib, name)
     if tv is None:
@@ -115,6 +128,8 @@ def _record(lib, session, name, model, correction, report) -> dict:
     p = session.profile
     tv.update(profile=p.id, profile_name=p.name, brand=p.data.get("brand"), year=p.year, panel=session.s.panel,
               display_tech=p.data.get("display_tech"), model=model or tv.get("model"))
+    if edid_id and edid_id not in tv.setdefault("edid", []):
+        tv["edid"].append(edid_id)
     final = session.snapshots.get("final") or {}
     sc = session.scores()
     acc_b, acc_a, panel = sc.get("accuracy_before") or {}, sc.get("accuracy_after") or {}, sc.get("panel") or {}

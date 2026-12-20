@@ -23,6 +23,10 @@ Each TV keeps one saved calibration per mode – SDR Movie, SDR Game, HDR10 Movi
 
 ![My TVs: the saved calibration for each mode, with the picture mode to select and every setting](images/my-tvs.png)
 
+## Quick check when the TV is plugged in
+
+Nitpick recognises a TV it has calibrated before from the identity data the TV sends over HDMI. The start screen then shows it, with **▶ Quick check**: in about two minutes Nitpick measures grays and colors and shows the final checklist, without changing anything on the TV. If an area can be better and the LG is connected over the network, **⚡ Fix automatically** runs only the steps that fix it, then checks again.
+
 ## When to re-check
 
 Panels drift – most in their first few hundred hours, and OLEDs more than LCDs. Nitpick shows each TV's status on the first screen and in My TVs:

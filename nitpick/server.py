@@ -85,6 +85,7 @@ class App:
             "lgtv": {"host": self.lgtv.host, "model": self.lgtv.model} if self.lgtv else None,
             "verbose": logmod.verbose(),
             "my_tvs": library.summary(),
+            "recognized": self.recognized(),
             # each panel type's correction for every model year the TV profiles cover (the window shows the one in use)
             "panels": [{**p, "by_year": {y: best_correction(p["id"], cors, y, p["brand"]) for y in range(2019, 2027)}}
                        for cors in [find_corrections()] for p in PANELS],
@@ -104,6 +105,18 @@ class App:
                         "mode": st.get("mode"), "accuracy": st.get("accuracy"),
                         "steps_done": sorted({k.split(":")[0] for k in d.get("results", {})})})
         return out
+
+    def recognized(self) -> dict | None:
+        """The saved TV that is plugged in now (same EDID fingerprint) and its latest calibration, for a quick check."""
+        tv = library.by_edid(self.detected())
+        cals = (tv or {}).get("calibrations") or []
+        if not cals:
+            return None
+        last = max(cals, key=lambda c: c["date"])
+        return {"id": tv["id"], "name": tv["name"], "profile": tv.get("profile"), "year": tv.get("year"),
+                "panel": tv.get("panel"), "lg_host": tv.get("lg_host"), "mode": last["mode"],
+                "mode_label": last.get("mode_label"), "date": last["date"], "score": last.get("score_after"),
+                "status": library.status(tv)}
 
     def detected(self) -> list[dict]:
         from .tvdetect import detect, pick_profile
@@ -351,6 +364,8 @@ class App:
                 if step == "auto" and key == "then_hdr":
                     res = self.auto_sdr_then_hdr()
                     s = self.session   # the HDR session: saved to My TVs below
+                elif step == "auto" and key == "fix":
+                    res = self.auto_fix_checklist()
                 else:
                     res = self.auto_calibrate(progress) if step == "auto" else s.run_step(step, key, progress=progress)
                 log.info("step %s finished in %.1f s: metric %s, passed %s", step, time.time() - self.job["t0"],
@@ -386,9 +401,12 @@ class App:
         s = self.session
         rep = sessions_dir() / f"report-{self.session_started}-{s.s.mode}.html"
         rep.write_text(build_report(s), encoding="utf-8")
-        model = self.lgtv.model if self.lgtv else next((d["name"] for d in self.detected() if d.get("name")), None)
+        brand = s.profile.data.get("brand")
+        same = [d for d in self.detected() if d.get("brand") == brand]   # the TV on the HDMI cable
+        model = self.lgtv.model if self.lgtv else next((d["name"] for d in same if d.get("name")), None)
         tv = library.record(s, self.tv_name, model=model, report=str(rep),
-                            correction=Path(self.correction).name if getattr(self, "correction", None) else None)
+                            correction=Path(self.correction).name if getattr(self, "correction", None) else None,
+                            edid_id=same[0].get("edid_id") if len(same) == 1 else None)
         log.info("saved the %s calibration to My TVs as %r", s.s.mode, tv["name"])
         return tv["name"]
 
@@ -397,20 +415,35 @@ class App:
     AUTO_PATIENCE = 2      # rounds in a row without improvement before giving up (a step may change approach once)
     AUTO_LIVE_READS = 8    # the live brightness & white step
 
-    def auto_calibrate(self, progress=None, phase: str = "") -> dict:
+    def auto_fix_checklist(self) -> dict:
+        """After a (quick) final check: fix only what it found, each with the step that fixes it, then check again."""
+        s = self.session
+        last = s.results.get("verify") or {}
+        if not last.get("checklist"):
+            raise RuntimeError("Run the final check first.")
+        parts = []
+        for item in last["checklist"]:
+            fx = item.get("fix")
+            if fx and fx["step"] in ("wbmp", "cms") and fx.get("key") is None:
+                continue   # no single point or color to fix
+            if item["status"] != "reference" and fx and (fx["step"], fx.get("key")) not in parts:
+                parts.append((fx["step"], fx.get("key")))
+        return self.auto_calibrate(parts=parts + [("verify", None)], phase="Fix")
+
+    def auto_calibrate(self, progress=None, phase: str = "", parts=None) -> dict:
         """Every measuring step of this accuracy level in one run, setting each suggestion on the TV and measuring
         again, then the final check. Each step, point and color keeps its best result: a change that doesn't
         help is put back. Needs the LG connection; the setup checklist and meter check stay with the person."""
         s = self.session
         names = dict(STEPS)
         ok = {x["id"] for x in s.available_steps() if x["available"]}
-        parts = []
-        for step in s.acc["steps"]:
-            if step not in ok:
-                continue
-            keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
-                    else [None])
-            parts += [(step, k) for k in keys]
+        if parts is None:   # the whole accuracy level
+            parts = []
+            for step in s.acc["steps"]:
+                if step in ok:
+                    keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
+                            else [None])
+                    parts += [(step, k) for k in keys]
         report, t0, res = [], time.time(), {}
         for i, (step, key) in enumerate(parts):
             if s.stop_flag.is_set():

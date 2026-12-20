@@ -127,12 +127,26 @@ class LGTV:
             raise
 
     async def _pair(self):
+        """Pair; when the TV rejects the library's signed identity (LG blacklisted that shared certificate in 2026
+        firmware), pair again without it: the TV then shows its usual Allow prompt."""
+        try:
+            await self._pair_once(signed=True)
+        except RuntimeError as e:
+            if "blacklisted certificate" not in str(e):
+                raise
+            log.warning("LG %s: the TV rejects the signed pairing identity; pairing without it", self.host)
+            await self._pair_once(signed=False)
+
+    async def _pair_once(self, signed: bool):
         """Ask the TV to pair (it shows Allow), logging every answer: bscpylgtv only says "Unable to pair", which
         doesn't tell a refused request from a PIN request or a TV that wasn't asked at all."""
         import ssl
         import websockets
         from bscpylgtv import WebOsClient
         msg = WebOsClient(self.host, states=[], ping_interval=None).registration_msg()   # the library's own request
+        if not signed:
+            msg["payload"]["manifest"] = {k: v for k, v in msg["payload"]["manifest"].items()
+                                          if k not in ("signed", "signatures")}
         ctx = ssl.create_default_context()
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the TV's certificate is its own
         log.info("LG %s: asking the TV to pair – choose Allow on the TV", self.host)
@@ -150,6 +164,8 @@ class LGTV:
                         keys[self.host] = r["payload"]["client-key"]
                     return
                 if r.get("type") == "error":
+                    if "blacklisted certificate" in str(r.get("error")):
+                        raise RuntimeError(f"The TV refused to pair: {r.get('error')}")
                     raise RuntimeError(f"The TV refused to pair: {r.get('error')}. On the TV, check Settings › General › "
                                        "External Devices › 'TV On With Mobile' / 'LG Connect Apps' is on, then try again.")
                 kind = (r.get("payload") or {}).get("pairingType")
@@ -171,18 +187,24 @@ class LGTV:
         from sqlitedict import SqliteDict
         self.key_file.parent.mkdir(parents=True, exist_ok=True)
         with SqliteDict(str(self.key_file)) as keys:
-            paired = self.host in keys
-        if not paired:   # first time, or a pairing the TV forgot: pair with the TV's answers in the log
+            fresh = self.host not in keys
+        if fresh:   # first time, or a pairing the TV forgot: pair with the TV's answers in the log
             asyncio.run(self._pair())
         info = self._run(work)
         try:
             self.read_settings(["pictureMode"])
-        except NotPaired:
-            log.warning("LG %s: the TV forgot the pairing; asking it to allow Nitpick again", self.host)
-            self._forget_pairing()
-            asyncio.run(self._pair())   # the TV shows the Allow prompt
-            info = self._run(work)
-            self.read_settings(["pictureMode"])
+        except NotPaired as e:
+            if not fresh:   # an old pairing the TV no longer knows: drop it, ask for Allow again (once)
+                log.warning("LG %s: the TV forgot the pairing; asking it to allow Nitpick again", self.host)
+                self._forget_pairing()
+                asyncio.run(self._pair())
+                info = self._run(work)
+            try:
+                self.read_settings(["pictureMode"])
+            except NotPaired:
+                raise NotPaired("The TV is paired, but its firmware no longer lets apps like Nitpick read or change "
+                                "picture settings (LG blocked the identity they used). Nitpick shows every change "
+                                "for the remote instead.") from e
         self.model = info.get("modelName") or "LG TV"
         log.info("LG TV at %s connected: %s", self.host, self.model)
         return {"model": self.model}

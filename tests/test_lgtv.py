@@ -312,6 +312,12 @@ def test_a_tv_that_forgot_the_pairing_is_asked_again_and_an_automatic_run_never_
     async def pair(self):
         calls.append("paired")
     monkeypatch.setattr(FakeLGTV, "_pair", pair)
+    from sqlitedict import SqliteDict
+    from nitpick.tvdb import user_dir
+    key_file = user_dir().parent / "lgtv.sqlite"
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    with SqliteDict(str(key_file), autocommit=True) as keys:
+        keys["192.168.1.40"] = "yesterday's key"                   # paired before; the TV has since forgotten it
     app.lgtv_connect("192.168.1.40")
     assert calls[-2:] == ["forgot", "paired"]                       # dropped the old key: the TV asks Allow again
     monkeypatch.setattr(FakeLGTV, "read_settings", real_read)
@@ -351,3 +357,18 @@ def test_an_automatic_run_that_fails_resumes_where_it_stopped(app, monkeypatch):
     app.session.save(str(__import__("nitpick.server", fromlist=["x"]).sessions_dir() / "kept.json"))
     app.start_session({"resume": "kept.json"})
     assert app.session_state()["auto_resume"]["at"].startswith("Final")
+
+
+def test_a_tv_that_pairs_but_blocks_picture_settings_says_so(app, monkeypatch):
+    def refuses(self, keys):
+        raise lgtv.NotPaired("401 insufficient permissions")
+
+    async def pair(self):
+        pass
+    monkeypatch.setattr(FakeLGTV, "connect", FakeLGTV.__mro__[1].connect)
+    monkeypatch.setattr(FakeLGTV, "_run", lambda self, work: {"modelName": "OLED65C5"})
+    monkeypatch.setattr(FakeLGTV, "_pair", pair)
+    monkeypatch.setattr(FakeLGTV, "read_settings", refuses)
+    with pytest.raises(lgtv.NotPaired, match="no longer lets apps like Nitpick"):
+        app.lgtv_connect("192.168.1.40")
+    assert app.lgtv is None

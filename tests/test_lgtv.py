@@ -251,3 +251,35 @@ def test_after_a_quick_check_only_what_it_found_is_fixed(app):
     assert wait(app) == "done", app.job.get("error")
     res = app.job["result"]
     assert {r["step"] for r in res["auto"]} <= set(todo) and res["checklist"]   # then the final check again
+
+
+def test_when_hdr_fails_nitpick_goes_back_to_the_finished_sdr_session(app, monkeypatch):
+    from nitpick.workflow import Session
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    monkeypatch.setattr(Session, "hdr_signal_check", lambda self: {"ok": False, "message": "levels don't track"})
+    app.run_job("auto", "then_hdr")
+    assert wait(app) == "error" and "SDR is done" in app.job["error"]
+    assert app.session.s.mode == "sdr_movie" and app.session.results.get("verify")
+
+
+def test_home_works_even_while_measuring(app):
+    app.session.acc = dict(app.session.acc, settle=0.05)
+    app.run_job("baseline")
+    app.end_session(stop=True)
+    assert app.session is None and app.job["state"] == "idle"
+
+
+
+def test_a_continued_session_goes_straight_to_adjusting(app):
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    app.run_job("baseline")
+    assert wait(app) == "done"
+    before = app.session.snapshots["baseline"]["t"]
+    app.run_job("auto")
+    assert wait(app) == "done", app.job.get("error")
+    assert app.session.snapshots["baseline"]["t"] == before        # the starting point was kept, not measured again
+    assert app.job["result"]["scores"]["accuracy_before"]["score"] < app.job["result"]["scores"]["accuracy_after"]["score"]

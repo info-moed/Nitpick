@@ -320,10 +320,18 @@ class App:
         self.session_body.update(window_pct=s.s.window_pct, patch_x=s.s.patch_x, patch_y=s.s.patch_y)   # HDR follows
         return {"window_pct": s.s.window_pct, "x": s.s.patch_x, "y": s.s.patch_y}
 
-    def end_session(self):
-        """Leave the calibration: back to the start screen. Finished steps stay in the autosave."""
+    def end_session(self, stop: bool = False):
+        """Leave the calibration: back to the start screen. Finished steps stay in the autosave. With stop, a running
+        step is stopped first (Home always works); without, it is refused."""
         if self.job.get("state") == "running":
-            raise RuntimeError("A measurement is running. Stop it first.")
+            if not stop:
+                raise RuntimeError("A measurement is running. Stop it first.")
+            self.stop_job()
+            end = time.monotonic() + 15   # a reading in progress ends within a few seconds
+            while self.job.get("state") == "running" and time.monotonic() < end:
+                time.sleep(0.1)
+            if self.job.get("state") == "running":
+                raise RuntimeError("The measurement is still stopping – try again in a moment.")
         self.stop_live()
         if self.session:
             self.session.stop_flag.set()
@@ -439,8 +447,9 @@ class App:
         ok = {x["id"] for x in s.available_steps() if x["available"]}
         if parts is None:   # the whole accuracy level
             parts = []
+            continued = bool(s.snapshots.get("baseline"))   # a continued session: its "before" is already measured
             for step in s.acc["steps"]:
-                if step in ok:
+                if step in ok and not (continued and step in ("warmup", "baseline")):
                     keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
                             else [None])
                     parts += [(step, k) for k in keys]
@@ -497,6 +506,7 @@ class App:
                     raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR is still off for {name}, so HDR "
                                        "was not calibrated. Turn it on in System Settings › Displays, then start an "
                                        "HDR10 session.")
+        sdr_state = (self.session, self.meter, self.pattern, self.session_started, self.session_body, self.source)
         try:
             self.start_session(body, chained=True)
             if self.lgtv and not self.simulate:
@@ -505,6 +515,12 @@ class App:
             if not check.get("ok"):
                 raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR stopped: {check.get('message')}")
             res = self.auto_calibrate(phase="HDR10")
+        except BaseException:   # HDR didn't work out: back to the finished SDR session, not a half-made HDR one
+            if self.meter is not sdr_state[1] and hasattr(self.meter, "close"):
+                self.meter.close()
+            (self.session, self.meter, self.pattern, self.session_started, self.session_body, self.source) = sdr_state
+            self.session.stop_flag.clear()
+            raise
         finally:
             hdr_left_on = not self.simulate and display is not None and not self.set_hdr(int(display), False)
             if hdr_left_on:
@@ -838,7 +854,7 @@ def make_handler(app: App, token: str | None = None):
                 if path == "/api/patch":
                     return self._send(200, app.set_patch(b))
                 if path == "/api/session/end":
-                    app.end_session()
+                    app.end_session(stop=bool(b.get("stop")))
                     return self._send(200, {"ok": True})
                 if path == "/api/stop":
                     app.stop_job()

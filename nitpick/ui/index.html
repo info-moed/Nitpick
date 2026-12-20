@@ -170,8 +170,9 @@ async function init(){setLevel(LEVEL);INFO=await api('/api/info');toast(INFO.sim
  if(det&&(OB.tv!==det.profile[0]||!OB.year||(det.model_year&&OB.year!==det.model_year))){if(OB.tv!==det.profile[0])OB.panel=null;OB.tv=det.profile[0];OB.year=OB.lgyear||det.profile[1];}
  OB.tv=OB.tv||INFO.tvs[0].id;OB.mode=OB.mode||'sdr_movie';OB.minutes=OB.minutes||20;OB.room=OB.room||'dim';OB.nits=OB.nits===undefined?null:OB.nits;
  OBI=LEVEL==='guided'?0:1;onboarding();}
-async function leave(obi){if(RUNNING){toast('A measurement is running – stop it first','warn');return}
- if(STATE){try{await api('/api/session/end',{})}catch(e){return}}stopLive();STATE=null;LAST={};CUR=null;KEY=null;closeModal();
+async function leave(obi){if(RUNNING&&!confirm('A measurement is running. Stop it and leave?'))return;
+ clearInterval(POLL);RUNNING=false;toast(STATE?'Leaving…':'');
+ try{await api('/api/session/end',{stop:true})}catch(e){return}stopLive();STATE=null;LAST={};CUR=null;KEY=null;closeModal();
  INFO=await api('/api/info');OBI=obi;onboarding();window.scrollTo(0,0);}
 const goHome=()=>leave(0);
 function obNav(i){OBI=Math.max(0,Math.min(OB_STEPS.length-1,i));store.set('ob',OB);onboarding();}
@@ -409,10 +410,10 @@ const HDR_AFTER={sdr_movie:'hdr10_movie',sdr_game:'hdr10_game'};
 const hdrNext=()=>{const m=HDR_AFTER[STATE.settings.mode];return m&&STATE.profile.modes&&STATE.profile.modes.includes(m)?m:null;};
 function autoBox(){if(!STATE||!STATE.lgtv)return '';const e=STATE.estimate[STATE.settings.accuracy],h=hdrNext();
  return `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">⚡ Calibrate automatically</h2><p>Your LG is connected, so Nitpick can do the rest in one run: it measures, sets each change on the TV, measures again, and finishes with the final check – no clicks in between. A change that doesn’t help is put back.</p>
- ${h?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" id="thenhdr" ${store.get('thenHdr',true)?'checked':''} onchange="store.set('thenHdr',this.checked)"><div><div class="what">Then HDR too</div><div class="hint">When SDR is done and saved, Nitpick turns on HDR for the TV on the Mac, the TV switches to its HDR picture mode, and the same run calibrates ${esc(INFO.modes[h]||h)}. HDR goes back off at the end. Takes about as long again.</div></div></label>`:''}
+ ${h?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" id="thenhdr" ${store.get('thenHdrV2',false)?'checked':''} onchange="store.set('thenHdrV2',this.checked)"><div><div class="what">Then HDR too</div><div class="hint">When SDR is done and saved, Nitpick turns on HDR for the TV on the Mac, the TV switches to its HDR picture mode, and the same run calibrates ${esc(INFO.modes[h]||h)}. HDR goes back off at the end. Takes about as long again.</div></div></label>`:''}
  <p class="small mut">Takes about ${Math.round(e.machine_minutes)} min${h?' for SDR':''}. Keep the meter still on the screen. Stop any time; every finished step is kept.</p><button class="p big" onclick="runAuto()">⚡ Calibrate automatically</button></div>`;}
 async function runAuto(){if(RUNNING){toast('Still measuring – one moment…');return}if(!LAST['metercheck:null']&&!confirm('Run the meter check first? It catches a meter that is off the screen. Press Cancel to run it, OK to start anyway.')){go('metercheck');return}
- const thenHdr=!!(hdrNext()&&store.get('thenHdr',true));
+ const thenHdr=!!(hdrNext()&&store.get('thenHdrV2',false));
  go('verify');RUNNING=true;try{await api('/api/run',{step:'auto',key:thenHdr?'then_hdr':null})}catch(e){RUNNING=false;return}toast('Calibrating automatically – Nitpick beeps when it’s done');poll('auto');}
 function sdrBlock(sdr){if(!sdr)return '';const sc=sdr.scores||{},b=sc.accuracy_before,a=sc.accuracy_after;
  return vbox(['ok','✓','SDR was calibrated first and saved'],`${b&&a?`Accuracy ${Math.round(b.score)} → ${Math.round(a.score)}. `:''}Saved in My TVs as “${esc(sdr.saved_to||'')}”. The scores above are for HDR10.`);}

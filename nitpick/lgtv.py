@@ -126,6 +126,37 @@ class LGTV:
                                 "again in the equipment step and choose Allow on the TV.") from e
             raise
 
+    async def _pair(self):
+        """Ask the TV to pair (it shows Allow), logging every answer: bscpylgtv only says "Unable to pair", which
+        doesn't tell a refused request from a PIN request or a TV that wasn't asked at all."""
+        import ssl
+        import websockets
+        from bscpylgtv import WebOsClient
+        msg = WebOsClient(self.host, states=[], ping_interval=None).registration_msg()   # the library's own request
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the TV's certificate is its own
+        log.info("LG %s: asking the TV to pair – choose Allow on the TV", self.host)
+        async with websockets.connect(f"wss://{self.host}:3001", ssl=ctx, ping_interval=None, max_size=None,
+                                      open_timeout=10) as ws:
+            await ws.send(json.dumps(msg))
+            end = time.monotonic() + self.timeout
+            while time.monotonic() < end:
+                r = json.loads(await asyncio.wait_for(ws.recv(), end - time.monotonic()))
+                shown = {**r, "payload": {k: ("…" if k == "client-key" else v) for k, v in (r.get("payload") or {}).items()}}
+                log.info("LG %s pairing: the TV answered %s", self.host, json.dumps(shown)[:600])
+                if r.get("type") == "registered":
+                    from sqlitedict import SqliteDict
+                    with SqliteDict(str(self.key_file), autocommit=True) as keys:
+                        keys[self.host] = r["payload"]["client-key"]
+                    return
+                if r.get("type") == "error":
+                    raise RuntimeError(f"The TV refused to pair: {r.get('error')}. On the TV, check Settings › General › "
+                                       "External Devices › 'TV On With Mobile' / 'LG Connect Apps' is on, then try again.")
+                kind = (r.get("payload") or {}).get("pairingType")
+                if r.get("type") == "response" and kind and kind not in ("PROMPT", "COMBINED"):
+                    raise RuntimeError(f"The TV asks for a PIN ({kind}) instead of Allow, which Nitpick can't enter yet.")
+        raise RuntimeError("Nobody chose Allow on the TV in time. Connect again and choose Allow on the TV.")
+
     def _forget_pairing(self):
         from sqlitedict import SqliteDict   # where bscpylgtv keeps the key, per TV address
         with SqliteDict(str(self.key_file), autocommit=True) as keys:
@@ -137,13 +168,20 @@ class LGTV:
         async def work(c):
             info = await c.get_system_info()
             return info or {}
+        from sqlitedict import SqliteDict
+        self.key_file.parent.mkdir(parents=True, exist_ok=True)
+        with SqliteDict(str(self.key_file)) as keys:
+            paired = self.host in keys
+        if not paired:   # first time, or a pairing the TV forgot: pair with the TV's answers in the log
+            asyncio.run(self._pair())
         info = self._run(work)
         try:
             self.read_settings(["pictureMode"])
         except NotPaired:
             log.warning("LG %s: the TV forgot the pairing; asking it to allow Nitpick again", self.host)
             self._forget_pairing()
-            info = self._run(work)   # the TV shows the Allow prompt
+            asyncio.run(self._pair())   # the TV shows the Allow prompt
+            info = self._run(work)
             self.read_settings(["pictureMode"])
         self.model = info.get("modelName") or "LG TV"
         log.info("LG TV at %s connected: %s", self.host, self.model)

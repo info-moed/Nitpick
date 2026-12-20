@@ -301,15 +301,19 @@ def test_a_tv_that_forgot_the_pairing_is_asked_again_and_an_automatic_run_never_
     real_read = FakeLGTV.read_settings
 
     def forgot(self, keys):   # says hello, then refuses every setting until it is paired again
-        if not calls:
+        if "forgot" not in calls:
             raise lgtv.NotPaired("not registered")
         return real_read(self, keys)
     monkeypatch.setattr(FakeLGTV, "read_settings", forgot)
     monkeypatch.setattr(FakeLGTV, "_forget_pairing", lambda self: calls.append("forgot"))
     monkeypatch.setattr(FakeLGTV, "connect", FakeLGTV.__mro__[1].connect)   # the real check, over a stand-in link
     monkeypatch.setattr(FakeLGTV, "_run", lambda self, work: {"modelName": "OLED77C6HUA"})
+
+    async def pair(self):
+        calls.append("paired")
+    monkeypatch.setattr(FakeLGTV, "_pair", pair)
     app.lgtv_connect("192.168.1.40")
-    assert calls == ["forgot"]                                      # dropped the old key: the TV asks Allow again
+    assert calls[-2:] == ["forgot", "paired"]                       # dropped the old key: the TV asks Allow again
     monkeypatch.setattr(FakeLGTV, "read_settings", real_read)
     app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_game", "panel": "woled_tandem",
                        "accuracy": "quick"})

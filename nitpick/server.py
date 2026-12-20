@@ -487,6 +487,11 @@ class App:
         names = dict(STEPS)
         ok = {x["id"] for x in s.available_steps() if x["available"]}
         if parts is None:   # the whole accuracy level
+            if s.target.hdr and getattr(self, "source", None) in ("mac", "mac_hdr"):
+                self.job["progress"] = {"i": 0, "n": 1, "label": "Checking the Mac's HDR signal", "eta_s": 0}
+                check = s.hdr_signal_check()   # four readings: does the Mac send HDR the way the standard says?
+                if not check.get("ok"):
+                    raise RuntimeError(f"HDR stopped before changing anything: {check.get('message')}")
             parts = []
             continued = bool(s.snapshots.get("baseline"))   # a continued session: its "before" is already measured
             for step in s.acc["steps"]:
@@ -556,11 +561,11 @@ class App:
             self.start_session(body, chained=True)
             if self.lgtv and not self.simulate:
                 log.info("auto: the TV now shows picture mode %r", self.lgtv.read_settings(["pictureMode"]).get("pictureMode"))
-            check = self.session.hdr_signal_check()
-            if not check.get("ok"):
-                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR stopped: {check.get('message')} "
-                                   "Turn HDR back off for the TV before the next SDR calibration.")
-            res = self.auto_calibrate(phase="HDR10")
+            try:
+                res = self.auto_calibrate(phase="HDR10")   # checks the Mac's HDR signal first
+            except RuntimeError as e:
+                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. {e} Turn HDR back off for the TV "
+                                   "before the next SDR calibration.") from None
         except BaseException:   # HDR didn't work out: back to the finished SDR session, not a half-made HDR one
             if self.meter is not sdr_state[1] and hasattr(self.meter, "close"):
                 self.meter.close()

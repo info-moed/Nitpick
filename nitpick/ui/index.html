@@ -320,7 +320,7 @@ function go(step,key){stopLive();CUR=step;KEY=key??(step=='wbmp'?String(STATE.wb
 function stepDone(id){return Object.keys(LAST).some(k=>k.startsWith(id+':')&&(LAST[k].passed||id=='baseline'||id=='verify'||id=='uniformity'||id=='warmup'));}
 const PM={filmMaker:'Filmmaker',expert1:'Expert (Dark)',expert2:'Expert (Bright)',game:'Game Optimizer',hdrFilmMaker:'Filmmaker (HDR)',hdrCinema:'Cinema (HDR)',hdrGame:'Game Optimizer (HDR)'};
 function badge(){const b=$('modebadge');if(!b)return;if(!STATE){b.textContent='';return}const pm=STATE.lgtv&&STATE.lgtv.picture_mode;
- b.textContent=`📺 ${INFO.modes[STATE.settings.mode]||STATE.settings.mode}${pm?' · TV: '+(PM[pm]||pm):''}`;b.title=pm?'The calibration mode, and the picture mode the TV is in':'The calibration mode';}
+ b.textContent=`📺 ${(INFO.modes[STATE.settings.mode]||STATE.settings.mode).replace(/ \(.*\)$/,'')}${pm?' · TV: '+(PM[pm]||pm).replace('Game Optimizer','Game'):''}`;b.title=pm?'The calibration mode, and the picture mode the TV is in':'The calibration mode';}
 function render(){badge();if(!STATE)return onboarding();
  const st=steps(),est=STATE.estimate[STATE.settings.accuracy];
  const stepper=`<nav class="stepper" aria-label="Calibration steps">${st.map((s,i)=>`<button class="${CUR==s.id?'on':''} ${stepDone(s.id)?'done':''} ${s.recommended?'':'opt'}" onclick="go('${s.id}')" aria-current="${CUR==s.id?'step':'false'}">${i+1}. ${(STEPTXT[s.id]||[s.label])[0]}</button>`).join('')}</nav>
@@ -401,7 +401,7 @@ function poll(as){clearInterval(POLL);RUNNING=true;const step=as||CUR,key=as?nul
  else{clearInterval(POLL);RUNNING=false;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=false);if($('prog'))$('prog').innerHTML='';if(j.state=='error'){$('result')&&($('result').innerHTML=vbox(['bad','✗','Something went wrong'],esc(j.error))+(j.diagnostics?`<p class="small">Nitpick stopped here and saved the details: <code>${esc(j.diagnostics.replace(/^\/Users\/[^/]+/,'~'))}</code>. An assistant connected over MCP can read them with <code>nitpick_log</code>.</p>`:'<p><button onclick="saveDiag()">Save diagnostics</button> <span class="small mut">a file with the details, safe to share</span></p>'));return}
   if(j.state=='stopped'){$('result')&&($('result').innerHTML=vbox(['warn','■','Stopped'],'Nothing from this run was kept. Measure again when you’re ready.'));return}
   if(j.saved_to)toast(`Saved to “${j.saved_to}” in My TVs`,'ok');
-  if(j.state=='done'&&j.step=='auto'&&step=='auto'){STATE=await api('/api/state');REV=STATE.results_rev;LAST={};adoptResults();LAST['verify:null']=j.result;CUR='verify';KEY=null;render();if(j.saved_to)setTimeout(()=>askNext(true),800);return}
+  if(j.state=='done'&&j.step=='auto'&&step=='auto'){STATE=await api('/api/state');REV=STATE.results_rev;LAST={};adoptResults();LAST['verify:null']=j.result;CUR='verify';KEY=null;render();if(j.saved_to)setTimeout(()=>store.get('allModes',true)&&!QUICK?goOn():askNext(true),800);return}
   if(j.state=='done'&&j.step==step){LAST[step+':'+key]=j.result;STATE=await api('/api/state');REV=STATE.results_rev;if(CUR==step&&KEY==key){render();}
    if(G()&&j.result.passed&&['wb2','eotf','wbmp','cms','levels'].includes(step))toast('✓ Done – press Next →','ok');
    if(step=='verify'&&j.saved_to)setTimeout(()=>askNext(false),800);}}},600);}
@@ -439,25 +439,27 @@ function movesBlock(step,res){const s=res.suggestion||{},mv=s.moves||[];if(!mv.l
   <button onclick="editValues()">My TV shows different numbers</button> <span class="small mut">Then press <b>✓ I made the changes – re-test</b> below.</span>`;}
 async function applyOnTv(){const r=LAST[CUR+':'+KEY];if(!r)return;toast('Setting the TV…');const a=await api('/api/lgtv/apply',{step:CUR,key:KEY,moves:r.suggestion.moves});run();
  if(a.by_hand&&a.by_hand.length)setTimeout(()=>toast('Set by hand (not possible over the network): '+a.by_hand.join(', '),'warn'),1500);}
-const HDR_AFTER={sdr_movie:'hdr10_movie',sdr_game:'hdr10_game'};
-const hdrNext=()=>{const m=HDR_AFTER[STATE.settings.mode];return m&&STATE.profile.modes&&STATE.profile.modes.includes(m)?m:null;};
-function autoBox(){if(!STATE||!STATE.lgtv)return '';const e=STATE.estimate[STATE.settings.accuracy],h=hdrNext();
+function autoBox(){if(!STATE||!STATE.lgtv)return '';const e=STATE.estimate[STATE.settings.accuracy],rest=laterModes();
  return `<div class="card" style="margin-top:16px"><h2 style="margin-top:0">⚡ Calibrate automatically</h2><p>Your LG is connected, so Nitpick can do the rest in one run: it measures, sets each change on the TV, measures again, and finishes with the final check – no clicks in between. A change that doesn’t help is put back.</p>
- ${h?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" id="thenhdr" ${store.get('thenHdrV2',false)?'checked':''} onchange="store.set('thenHdrV2',this.checked)"><div><div class="what">Then HDR too</div><div class="hint">When SDR is done and saved, Nitpick asks you (with its own sound) to turn on HDR for the TV in System Settings › Displays, sees when you have, and the same run calibrates ${esc(INFO.modes[h]||h)}. Takes about as long again.</div></div></label>`:''}
+ ${rest.length?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" ${store.get('allModes',true)?'checked':''} onchange="store.set('allModes',this.checked)"><div><div class="what">Then every other mode, one after the other</div><div class="hint">${rest.map(m=>esc(INFO.modes[m]||m)).join(' → ')}, each saved to My TVs as it finishes. Nitpick switches the TV's picture mode itself; for HDR it asks you (with its own sound) to turn on HDR for the TV in System Settings and carries on once it sees it. Nothing to press in between.</div></div></label>`:''}
  ${STATE.steps.some(x=>x.id=='warmup'&&x.available)?`<label class="move" style="grid-template-columns:auto 1fr"><input type="checkbox" ${store.get('skipWarm',false)?'checked':''} onchange="store.set('skipWarm',this.checked)"><div><div class="what">The TV has been on for a while – skip the warm-up</div><div class="hint">Otherwise Nitpick reads a gray patch until the brightness stops changing: about a minute on a warm TV, at most ${e.warmup_min} min on a cold one.</div></div></label>`:''}
- <p class="small mut">Takes about ${Math.round(e.machine_minutes)} min${h?' for SDR':''}. Keep the meter still on the screen. Stop any time; every finished step is kept.</p><button class="p big" onclick="runAuto()">⚡ Calibrate automatically</button></div>`;}
+ <p class="small mut">Takes about ${Math.round(e.machine_minutes)} min${rest.length?' per mode':''}. Keep the meter still on the screen. Stop any time; every finished step is kept.</p><button class="p big" onclick="runAuto()">⚡ Calibrate automatically</button></div>`;}
 const ORDER=['sdr_movie','sdr_game','hdr10_movie','hdr10_game'];
-function nextMode(){const m=STATE&&STATE.settings.mode,i=ORDER.indexOf(m);if(i<0)return null;return ORDER.slice(i+1).find(x=>STATE.profile.modes.includes(x))||null;}
+function laterModes(){const m=STATE&&STATE.settings.mode,i=ORDER.indexOf(m);return i<0?[]:ORDER.slice(i+1).filter(x=>STATE.profile.modes.includes(x));}
+const nextMode=()=>laterModes()[0]||null;
 let QUICK=false;   // a quick check of a finished calibration: nothing to continue with
 function askNext(wasAuto){const n=nextMode();if(!n||QUICK)return;const cur=INFO.modes[STATE.settings.mode],nl=INFO.modes[n]||n,hdr=n.startsWith('hdr');
  modal(`<h2>✓ ${esc(cur)} is done</h2><p>Continue with <b>${esc(nl)}</b>?</p><p class="small mut">${STATE.lgtv?'Nitpick switches the TV to its '+(hdr?'HDR ':'')+(n.endsWith('game')?'Game Optimizer':'Filmmaker')+' picture mode over the network':'Switch the TV to the '+esc(nl)+' picture mode with the remote'}${hdr?'. It then asks you to turn on HDR for the TV in System Settings › Displays and carries on by itself once it sees it. On this Mac the HDR signal check has failed so far; Nitpick stops if it fails again.':'.'}</p>
  <p>${STATE.lgtv?`<button class="p big" onclick="continueNext('${n}',true)">⚡ Continue automatically</button> `:''}<button ${STATE.lgtv?'':'class="p big"'} onclick="continueNext('${n}',false)">Continue step by step</button> <button onclick="closeModal()">Not now</button></p>`);}
+function goOn(){const n=nextMode();if(!n)return;let left=10;const cur=INFO.modes[STATE.settings.mode];
+ const show=()=>modal(`<h2>✓ ${esc(cur)} is done and saved</h2><p style="font-size:1.1rem">Next: <b>${esc(INFO.modes[n]||n)}</b> starts in ${left} s.</p><p class="small mut">Keep the meter where it is.${n.startsWith('hdr')?' Nitpick will ask you to turn on HDR for the TV.':''}</p><button onclick="clearInterval(window._goOn);closeModal();toast('Stopped after '+${JSON.stringify(esc(cur))})">Stop here</button>`);
+ show();clearInterval(window._goOn);window._goOn=setInterval(()=>{left--;if(left>0){show();return}clearInterval(window._goOn);continueNext(n,true);},1000);}
 async function continueNext(n,auto){closeModal();if(RUNNING)return;const acc=STATE.settings.accuracy;
  try{await api('/api/session/end',{stop:true})}catch(e){return}STATE=null;LAST={};OB.mode=n;store.set('ob',OB);
  try{await start({accuracy:acc,mode:n})}catch(e){return}if(auto)runAuto(true);}
 async function runAuto(chained){if(RUNNING){toast('Still measuring – one moment…');return}if(!chained&&!LAST['metercheck:null']&&!confirm('Run the meter check first? It catches a meter that is off the screen. Press Cancel to run it, OK to start anyway.')){go('metercheck');return}
- const thenHdr=!!(hdrNext()&&store.get('thenHdrV2',false));
- go('verify');RUNNING=true;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=true);try{await api('/api/run',{step:'auto',key:thenHdr?'then_hdr':null,skip_warmup:store.get('skipWarm',false)})}catch(e){RUNNING=false;return}toast('Calibrating automatically – Nitpick beeps when it’s done');poll('auto');}
+ go('verify');RUNNING=true;document.querySelectorAll('#primary button,#btnMeasure').forEach(b=>b.disabled=true);
+ try{await api('/api/run',{step:'auto',key:null,skip_warmup:chained||store.get('skipWarm',false)})}catch(e){RUNNING=false;return}toast('Calibrating automatically – Nitpick beeps when it’s done');poll('auto');}
 function sdrBlock(sdr){if(!sdr)return '';const sc=sdr.scores||{},b=sc.accuracy_before,a=sc.accuracy_after;
  return vbox(['ok','✓','SDR was calibrated first and saved'],`${b&&a?`Accuracy ${Math.round(b.score)} → ${Math.round(a.score)}. `:''}Saved in My TVs as “${esc(sdr.saved_to||'')}”. The scores above are for HDR10.`);}
 function hdrOffNote(res){return res.hdr_left_on?`<p class="small warn">ⓘ HDR is still on for the TV on the Mac. Turn it off in System Settings › Displays when you go back to SDR.</p>`:'';}

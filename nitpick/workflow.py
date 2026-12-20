@@ -93,6 +93,8 @@ class Settings:
     accuracy: str = "standard"
     sdr_white_nits: float | None = None       # None = maximum (lock Brightness/Backlight at max)
     window_pct: int = 18                        # SDR default 18%, HDR 10%
+    patch_x: float = 0.5                        # where the patch (and the meter) sits on the TV, 0–1 from the left
+    patch_y: float = 0.5                        # … and from the top
     background: float = 0.0                     # window surround level (signal)
     wb2_low: float = 0.30
     wb2_high: float = 0.80
@@ -212,7 +214,8 @@ class Session:
         same = [q for q in cands if q.pid.split("_")[0] == p.pid.split("_")[0]] or cands
         return min(same, key=lambda q: sum((a - b) ** 2 for a, b in zip(q.rgb, p.rgb)))
 
-    def show(self, p: Patch, window: int | None = None, pos=(0.5, 0.5)):
+    def show(self, p: Patch, window: int | None = None, pos=None):
+        pos = pos or (self.s.patch_x, self.s.patch_y)
         sig = self.target.signal_in_container(p.rgb)
         self.pattern.show(tuple(float(v) for v in sig), window or self.s.window_pct, self.s.background,
                           hdr=self.target.hdr, label=p.label, patch=p, pos=pos)
@@ -226,7 +229,7 @@ class Session:
             self._last_insert = time.time()
 
     def measure(self, p: Patch, reads: int | None = None, settle: float | None = None, window=None,
-                pos=(0.5, 0.5), need_light: bool = True) -> Measured:
+                pos=None, need_light: bool = True) -> Measured:
         reads = reads or self.acc["reads"]
         settle = self.acc["settle"] if settle is None else settle
         p = self._snap(p)

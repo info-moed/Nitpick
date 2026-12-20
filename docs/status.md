@@ -31,7 +31,7 @@ Nitpick is new. This page says plainly what has been checked and what still has 
 - **Dolby Vision and HDR10+ pattern files** are experimental: their metadata follows the tools' documented formats, but they haven't been played on a TV. Check for the Dolby Vision / HDR10+ badge.
 - **PGenerator** on a Raspberry Pi.
 - **Automatic TV detection** from the TV's EDID.
-- **LG network control on a real TV.** The setting names and positions come from LG's documented settings data and are written the way bscpylgtv's own presets write them, but Nitpick hasn't yet set a real TV. Check the first change in the TV's menu.
+- **The one-run automatic calibration and the automatic HDR switch on a real TV.** Both are tested against the stand-in TV (including a control that does nothing, which must be put back). LG network control itself has now set a real LG OLED: white balance, multipoint and color management.
 
 ## Known limits
 

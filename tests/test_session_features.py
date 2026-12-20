@@ -334,3 +334,14 @@ def test_a_new_session_waits_for_the_running_step_and_steps_need_a_session(app, 
     for call in (lambda: app.run_job("baseline"), app.start_live):
         with pytest.raises(RuntimeError, match="Start a session first"):
             call()
+
+
+def test_home_ends_the_session_but_not_while_measuring(app):
+    app.session.acc = dict(app.session.acc, settle=0.2)
+    app.run_job("baseline")
+    with pytest.raises(RuntimeError, match="Stop it first"):
+        app.end_session()
+    app.stop_job()
+    assert wait(app) == "stopped"
+    app.end_session()
+    assert app.session is None and not app.session_state()["active"] and app.job["state"] == "idle"

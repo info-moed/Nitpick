@@ -14,6 +14,7 @@ All AppKit work happens on the main thread; show() may be called from any thread
 from __future__ import annotations
 
 import threading
+import time
 
 import objc  # noqa: F401  (ensures PyObjC is present)
 import AppKit
@@ -32,6 +33,29 @@ from . import PatternOutput
 # Display discovery & checks
 # ---------------------------------------------------------------------------
 _displays_lock = threading.Lock()  # PyObjC's lazy Quartz lookup races when two requests hit it at once
+
+
+def set_hdr(display_id: int, on: bool) -> bool:
+    """Turn the HDR switch in System Settings › Displays on or off for one screen. macOS has no public call for
+    it, so this uses the one the system itself uses (SkyLight). Returns whether the screen is now as asked."""
+    import ctypes
+    try:
+        sl = ctypes.CDLL("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight")
+        sl.SLSDisplaySupportsHDRMode.restype = sl.SLSDisplayIsHDRModeEnabled.restype = ctypes.c_bool
+        sl.SLSDisplaySupportsHDRMode.argtypes = sl.SLSDisplayIsHDRModeEnabled.argtypes = [ctypes.c_uint32]
+        sl.SLSDisplaySetHDRModeEnabled.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_int, ctypes.c_int]
+        if not sl.SLSDisplaySupportsHDRMode(display_id):
+            return False
+        if sl.SLSDisplayIsHDRModeEnabled(display_id) != on:
+            sl.SLSDisplaySetHDRModeEnabled(display_id, on, 0, 0)
+        for _ in range(20):   # the screen re-syncs: a few seconds
+            if sl.SLSDisplayIsHDRModeEnabled(display_id) == on:
+                time.sleep(3)   # and the TV switches its picture mode
+                return True
+            time.sleep(0.5)
+    except (OSError, AttributeError):
+        pass
+    return False
 
 
 def list_displays() -> list[dict]:

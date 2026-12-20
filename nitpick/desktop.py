@@ -229,12 +229,10 @@ class Desktop(AppKit.NSObject, protocols=[objc.protocolNamed("NSWindowDelegate")
     @objc.python_method
     def _end_session(self):
         app = self.app
-        app.stop_live()
         if app.session:
-            app.session.stop_flag.set()
-        if app.meter and hasattr(app.meter, "close"):
-            app.meter.close()  # stops the spotread child so the meter is free next time
-        app.session = app.meter = None
+            app.session.stop_flag.set()   # quitting: end a running step too, then the same as Home
+        app.job = {"state": "idle"}
+        app.end_session()
 
     # -- app / window lifecycle -------------------------------------------
     def windowShouldClose_(self, sender):

@@ -30,7 +30,7 @@ from .workflow import ACCURACY, ROOMS, STEPS, Session, Settings, Stopped, estima
 
 UI_DIR = Path(__file__).parent / "ui"
 NO_SESSION = "Start a session first."
-NEED_SESSION = {"/api/apply", "/api/values", "/api/save", "/api/save_report", "/api/report", "/api/hdr_check",
+NEED_SESSION = {"/api/patch", "/api/apply", "/api/values", "/api/save", "/api/save_report", "/api/report", "/api/hdr_check",
                 "/api/hgig_advice", "/api/lgtv/apply"}
 
 
@@ -41,11 +41,14 @@ def sessions_dir() -> Path:
 
 
 class App:
-    def __init__(self, simulate: bool = False, mac_patterns=None, list_displays=None):
+    def __init__(self, simulate: bool = False, mac_patterns=None, list_displays=None, set_hdr=None):
         self.db = TVDatabase()
         self.simulate = simulate
         self.mac_patterns = mac_patterns          # callable(display_id) -> PatternOutput, on macOS
         self.list_displays = list_displays or (lambda: [])
+        self.set_hdr = set_hdr or (lambda display_id, on: False)   # the Mac's HDR switch for one screen
+        self.hdr_on = lambda display_id: any(d.get("id") == display_id and d.get("hdr_enabled")
+                                             for d in self.list_displays())
         self.session: Session | None = None
         self.meter = None
         self.pattern = None
@@ -64,6 +67,8 @@ class App:
 
     @simulate.setter
     def simulate(self, on: bool):   # Demo Mode's TVs and sessions never mix with the real ones
+        if bool(on) != library.DEMO:
+            self.lgtv = self.lgtv_backup = None   # Demo Mode must never set a real TV
         library.DEMO = bool(on)
 
     # ------------------------------------------------------------------
@@ -114,8 +119,8 @@ class App:
             return {"ok": False, "error": "spotread not found – install ArgyllCMS (brew install argyll-cms)."}
         return {"ok": True, "spotread": sp, **probe(sp)}
 
-    def start_session(self, body) -> dict:
-        if self.job.get("state") == "running":  # it would keep measuring, and autosave into the new session
+    def start_session(self, body, chained: bool = False) -> dict:
+        if self.job.get("state") == "running" and not chained:  # it would keep measuring, and autosave into the new session
             raise RuntimeError("A measurement is running. Stop it first, then start the new session.")
         saved = None
         if body.get("resume"):  # continue a saved session: its TV, mode, targets, panel and name win over the form
@@ -126,10 +131,12 @@ class App:
                     "correction": kept.get("correction") if "app" in saved else body.get("correction"),
                     "accuracy": st.get("accuracy", "standard"), "nits": st.get("sdr_white_nits"),
                     "room": st.get("room", "dim"), "lux": st.get("ambient_lux"), "window_pct": st.get("window_pct", 18),
+                    "patch_x": st.get("patch_x", 0.5), "patch_y": st.get("patch_y", 0.5),
                     "wb2_high": st.get("wb2_high", 0.8)}
         self.stop_live()
         if self.meter:
             self.meter.close()
+        self.session_body = {k: v for k, v in body.items() if k != "resume"}
         tv_id, year, mode = body["tv_id"], body.get("year"), body["mode"]
         prof = self.db.get(tv_id, int(year) if year else None)
         if mode not in prof.modes():
@@ -138,7 +145,8 @@ class App:
                       sdr_white_nits=float(body["nits"]) if body.get("nits") else None,
                       window_pct=int(body.get("window_pct", 18)), room=body.get("room", "dim"),
                       ambient_lux=float(body["lux"]) if body.get("lux") not in (None, "") else None,
-                      wb2_high=float(body.get("wb2_high", 0.8)), panel=body.get("panel") or None)
+                      wb2_high=float(body.get("wb2_high", 0.8)), panel=body.get("panel") or None,
+                      patch_x=_unit(body.get("patch_x", 0.5)), patch_y=_unit(body.get("patch_y", 0.5)))
         source = body.get("pattern_source") or prof.mode(mode).get("pattern_source", "mac")
         if not self.simulate and source in ("mac", "mac_hdr") and not (self.mac_patterns and body.get("display_id") is not None):
             # otherwise nothing is drawn and the meter reads whatever the TV shows (e.g. a mirrored Nitpick window)
@@ -186,6 +194,14 @@ class App:
         if not saved and self.tv_name:  # the TV still holds what My TVs saved for this mode
             known = library.last_settings(self.tv_name, mode)
             self.session.set_values({c: v for c, v in known.items() if c in self.session.controls})
+        host = library.network(self.tv_name) if self.tv_name and not self.lgtv else None
+        if host and prof.data.get("brand") == "LG" and not self.simulate:   # a TV Nitpick knows: connect by itself
+            try:
+                self.lgtv_connect(host, timeout=8)
+                log.info("connected to the saved TV %r by itself", self.tv_name)
+            except Exception as e:  # noqa: BLE001 – off, asleep or a new address: the person connects by hand
+                self.lgtv = None
+                log.warning("could not reach the saved TV %r (%s)", self.tv_name, e)
         if self.lgtv and prof.data.get("brand") == "LG":  # start from what the TV really shows
             self.lgtv.year = prof.year
             try:
@@ -277,6 +293,32 @@ class App:
         if isinstance(self.pattern, StatePattern):
             self.pattern.acknowledge()
 
+    def set_patch(self, body) -> dict:
+        """Move or resize the measuring patch on the TV (to where the meter sits), and show it there."""
+        s = self.session
+        if "window_pct" in body:
+            s.s.window_pct = int(min(100, max(2, int(body["window_pct"]))))
+        half = min(s.s.window_pct, 100) ** 0.5 / 20   # half the patch's side, as a share of the screen
+        x, y = (body.get("x", s.s.patch_x), body.get("y", s.s.patch_y))
+        s.s.patch_x, s.s.patch_y = (min(1 - half, max(half, float(v))) if half < 0.5 else 0.5 for v in (x, y))
+        if body.get("preview") and self.job.get("state") != "running":   # white, so the meter can be put on it
+            from .targets import gray
+            s.show(gray(1.0 if not s.target.hdr else 0.58, s.s.bits))
+        self.session_body.update(window_pct=s.s.window_pct, patch_x=s.s.patch_x, patch_y=s.s.patch_y)   # HDR follows
+        return {"window_pct": s.s.window_pct, "x": s.s.patch_x, "y": s.s.patch_y}
+
+    def end_session(self):
+        """Leave the calibration: back to the start screen. Finished steps stay in the autosave."""
+        if self.job.get("state") == "running":
+            raise RuntimeError("A measurement is running. Stop it first.")
+        self.stop_live()
+        if self.session:
+            self.session.stop_flag.set()
+        if self.meter and hasattr(self.meter, "close"):
+            self.meter.close()   # stops spotread so the meter is free next time
+        self.session = self.meter = None
+        self.job, self.prompt = {"state": "idle"}, None
+
     # -- jobs --------------------------------------------------------------
     def run_job(self, step: str, key=None):
         if self.job.get("state") == "running":
@@ -284,6 +326,8 @@ class App:
         s = self.session
         if not s:
             raise RuntimeError(NO_SESSION)
+        if step == "auto" and not (self.lgtv and s.profile.data.get("brand") == "LG"):
+            raise RuntimeError("The automatic run needs an LG TV connected over the network (equipment step).")
         keys = {"cms": s.cms_colors(), "wbmp": [f"{p:g}" for p in s.wbmp_points()]}.get(step)
         if keys and key is not None and f"{key}" not in keys and f"{key}".rstrip("0").rstrip(".") not in keys:
             raise ValueError(f"{step} has no {key!r} on this TV: choose one of {', '.join(keys)}")
@@ -302,8 +346,13 @@ class App:
         log.info("step %s%s started", step, f" ({key})" if key is not None else "")
 
         def work():
+            nonlocal s
             try:
-                res = s.run_step(step, key, progress=progress)
+                if step == "auto" and key == "then_hdr":
+                    res = self.auto_sdr_then_hdr()
+                    s = self.session   # the HDR session: saved to My TVs below
+                else:
+                    res = self.auto_calibrate(progress) if step == "auto" else s.run_step(step, key, progress=progress)
                 log.info("step %s finished in %.1f s: metric %s, passed %s", step, time.time() - self.job["t0"],
                          res.get("metric") if isinstance(res, dict) else None,
                          res.get("passed") if isinstance(res, dict) else None)
@@ -312,7 +361,7 @@ class App:
                 except Exception:  # noqa: BLE001
                     log.exception("autosave failed")
                 saved = None
-                if step == "verify":  # finished: file it under the TV's name with every setting
+                if step in ("verify", "auto"):  # finished: file it under the TV's name with every setting
                     try:
                         saved = self.save_to_library()
                     except Exception:  # noqa: BLE001  – the calibration itself is done; don't fail it
@@ -343,15 +392,171 @@ class App:
         log.info("saved the %s calibration to My TVs as %r", s.s.mode, tv["name"])
         return tv["name"]
 
+    # -- one run, no clicks: LG over the network ------------------------------------
+    AUTO_ROUNDS = 5        # measure → set → measure, at most this often per step, point or color
+    AUTO_PATIENCE = 2      # rounds in a row without improvement before giving up (a step may change approach once)
+    AUTO_LIVE_READS = 8    # the live brightness & white step
+
+    def auto_calibrate(self, progress=None, phase: str = "") -> dict:
+        """Every measuring step of this accuracy level in one run, setting each suggestion on the TV and measuring
+        again, then the final check. Each step, point and color keeps its best result: a change that doesn't
+        help is put back. Needs the LG connection; the setup checklist and meter check stay with the person."""
+        s = self.session
+        names = dict(STEPS)
+        ok = {x["id"] for x in s.available_steps() if x["available"]}
+        parts = []
+        for step in s.acc["steps"]:
+            if step not in ok:
+                continue
+            keys = ([f"{p:g}" for p in s.wbmp_points()] if step == "wbmp" else s.cms_colors() if step == "cms"
+                    else [None])
+            parts += [(step, k) for k in keys]
+        report, t0, res = [], time.time(), {}
+        for i, (step, key) in enumerate(parts):
+            if s.stop_flag.is_set():
+                raise Stopped()
+            name = (f"{phase}: " if phase else "") + names.get(step, step) + (f" – {key}{'%' if step == 'wbmp' else ''}" if key else "")
+            self.job["progress"] = {"i": i, "n": len(parts), "label": name,
+                                    "eta_s": (time.time() - t0) / max(i, 1) * (len(parts) - i)}
+            inner = lambda *a, name=name: (self.job["progress"].update(  # noqa: E731
+                label=f"{name}: {a[2].label} ({a[0]} of {a[1]})") if len(a) == 3 else None)
+            log.info("auto: %s", name)
+            if step in ("warmup", "baseline", "verify"):
+                res = s.run_step(step, None, progress=inner)
+            elif step == "adjust":
+                report.append(self._auto_live())
+            else:
+                report.append(self._auto_fix(step, key))
+            try:
+                s.save(str(sessions_dir() / f"autosave-{self.session_started}.json"))
+            except Exception:  # noqa: BLE001
+                log.exception("autosave failed")
+        res["auto"] = report
+        return res
+
+    HDR_AFTER = {"sdr_movie": "hdr10_movie", "sdr_game": "hdr10_game"}
+
+    def auto_sdr_then_hdr(self) -> dict:
+        """The automatic SDR run, saved to My TVs, then the Mac's HDR switch on for the TV (the TV changes to its HDR
+        picture mode by itself), the same run in HDR10, and the Mac's HDR switch back off."""
+        hdr_mode = self.HDR_AFTER.get(self.session.s.mode)
+        if not hdr_mode or hdr_mode not in self.session.profile.modes():
+            raise RuntimeError("There is no HDR10 mode to follow this one.")
+        sdr = self.auto_calibrate(phase="SDR")
+        sdr_saved = self.save_to_library()
+        body = dict(self.session_body, mode=hdr_mode, pattern_source="mac", nits=None)   # an 18 % SDR patch becomes 10 %
+        display = body.get("display_id")
+        self.job["progress"] = {"i": 0, "n": 1, "label": "Switching the Mac and the TV to HDR…", "eta_s": 0}
+        if not self.simulate:
+            if display is None:
+                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR needs the TV as a screen of this Mac.")
+            if not self.set_hdr(int(display), True):   # macOS didn't take it: the person switches it on
+                name = next((d["name"] for d in self.list_displays() if d["id"] == int(display)), "the TV")
+                self._wait_user(f"SDR is done and saved. Now turn on HDR for {name}: System Settings › Displays › "
+                                f"{name} › High Dynamic Range. The TV switches to its HDR picture mode. Then continue.")
+                if self.session.stop_flag.is_set():
+                    raise Stopped()
+                for _ in range(10):   # the screen takes a moment to report it
+                    if self.hdr_on(int(display)):
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR is still off for {name}, so HDR "
+                                       "was not calibrated. Turn it on in System Settings › Displays, then start an "
+                                       "HDR10 session.")
+        try:
+            self.start_session(body, chained=True)
+            if self.lgtv and not self.simulate:
+                log.info("auto: the TV now shows picture mode %r", self.lgtv.read_settings(["pictureMode"]).get("pictureMode"))
+            check = self.session.hdr_signal_check()
+            if not check.get("ok"):
+                raise RuntimeError(f"SDR is done and saved as {sdr_saved!r}. HDR stopped: {check.get('message')}")
+            res = self.auto_calibrate(phase="HDR10")
+        finally:
+            hdr_left_on = not self.simulate and display is not None and not self.set_hdr(int(display), False)
+            if hdr_left_on:
+                log.warning("auto: couldn't turn the Mac's HDR back off for the TV")
+        res["sdr"] = {"summary": sdr.get("summary"), "scores": sdr.get("scores"), "saved_to": sdr_saved}
+        res["hdr_left_on"] = hdr_left_on   # the window says to switch it off by hand
+        return res
+
+    def _auto_fix(self, step: str, key) -> dict:
+        s, best, rounds, res, stale = self.session, None, 0, {}, 0
+        while rounds < self.AUTO_ROUNDS:
+            rounds += 1
+            res = s.run_step(step, key)
+            metric = res.get("metric")
+            if best is not None and not res.get("passed") and (metric is None or metric > best[0] - max(0.1, 0.05 * best[0])):
+                stale += 1   # that change didn't help (or by less than a meter's repeat error)
+                if stale >= self.AUTO_PATIENCE:
+                    break
+            else:
+                best, stale = ((metric, dict(s.values)) if metric is not None else best), 0
+            moves = (res.get("suggestion") or {}).get("moves") or []
+            if res.get("passed") or metric is None or not any(self.lgtv.settable(m["cid"]) for m in moves) \
+                    or rounds == self.AUTO_ROUNDS:
+                break
+            self.lgtv_apply(step, moves, key)
+        kept_best = False
+        if best and s.values != best[1]:   # the last change made it worse: put the best values back
+            back = {c: v for c, v in best[1].items() if s.values.get(c) != v and self.lgtv.settable(c)}
+            self.lgtv.write(back)
+            s.set_values(back)
+            self.sim_apply(back)
+            kept_best = True
+        moves = (res.get("suggestion") or {}).get("moves") or []
+        return {"step": step, "key": key, "rounds": rounds, "metric": best[0] if best else res.get("metric"),
+                "passed": bool(res.get("passed")),   # a passing result is never put back
+                "kept_best": kept_best,
+                "by_hand": [m["text"] for m in moves if not res.get("passed") and not self.lgtv.settable(m["cid"])]}
+
+    def _auto_live(self) -> dict:
+        """The live brightness & white step on the TV: red, green and blue gains (and the white level when a nits
+        target is set). It doesn't learn how this TV reacts, so it keeps the best reading it got: two changes in a
+        row that don't help, and the best values go back. The 2-point and multipoint steps after it refine."""
+        s, best, stale, out, n = self.session, None, 0, {}, 0
+
+        def score(o):   # white error, plus the brightness miss when there is a target (3 % counts like ΔE 1)
+            return o["de_white"] + (abs(o["lum_err_pct"]) / 3 if o.get("lum_err_pct") is not None else 0)
+        for n in range(1, self.AUTO_LIVE_READS + 1):
+            time.sleep(max(1.0, s.acc["settle"]))   # let the TV settle after the last change
+            out = s.adjust_read()
+            if best is not None and not out.get("ready") and score(out) > best[0] - max(0.1, 0.05 * best[0]):
+                stale += 1
+                if stale >= self.AUTO_PATIENCE:
+                    break
+            else:
+                best, stale = (score(out), dict(s.values), out), 0
+            moves = [m for m in out.get("moves", []) if self.lgtv.settable(m["cid"])]
+            if out.get("ready") or not moves or n == self.AUTO_LIVE_READS:
+                break
+            self.lgtv_apply("adjust", moves)
+        kept_best = bool(best) and s.values != best[1]
+        if kept_best:   # the last changes made it worse: put the best values back
+            back = {c: v for c, v in best[1].items() if s.values.get(c) != v and self.lgtv.settable(c)}
+            self.lgtv.write(back)
+            s.set_values(back)
+            self.sim_apply(back)
+            out = best[2]
+        return {"step": "adjust", "key": None, "rounds": n, "metric": out.get("de_white"),
+                "passed": bool(out.get("ready")), "kept_best": kept_best, "by_hand": []}
+
     # -- LG network control ----------------------------------------------------
-    def lgtv_connect(self, host: str) -> dict:
+    def lgtv_connect(self, host: str, tv_name: str = "", timeout: float = 60) -> dict:
         from .lgtv import LGTV
         s = self.session
         year = s.profile.year if s else None
-        tv = LGTV(host.strip(), year, user_dir().parent / "lgtv.sqlite")
+        tv = LGTV(host.strip(), year, user_dir().parent / "lgtv.sqlite", timeout=timeout)
         info = tv.connect()          # first time: the TV asks to allow the connection
         self.lgtv = tv
-        out = {"host": tv.host, "model": info["model"]}
+        from .tvdetect import panel_from_model, year_from_model
+        out = {"host": tv.host, "model": info["model"], "model_year": year_from_model("LG", info["model"]),
+               "panel": panel_from_model("LG", info["model"])}   # exact, where the HDMI data only has a build year
+        name = (tv_name or getattr(self, "tv_name", "") or "").strip()
+        try:
+            library.remember_network(name, tv.host, info["model"])   # next time it connects by itself
+        except Exception:  # noqa: BLE001 – a convenience: never fail the connection for it
+            log.exception("could not remember the TV's network address")
         if s and s.profile.data.get("brand") == "LG":
             self.lgtv_backup = tv.backup(s.controls, sessions_dir())
             got = tv.read(s.controls)
@@ -366,6 +571,8 @@ class App:
         s = self.session
         if self.lgtv_backup is None:
             self.lgtv_backup = self.lgtv.backup(s.controls, sessions_dir())
+        by_hand = [m for m in moves if not self.lgtv.settable(m["cid"])]   # e.g. Gamma: a named choice
+        moves = [m for m in moves if self.lgtv.settable(m["cid"])]
         values = {m["cid"]: int(m["to"]) for m in moves}
         try:
             self.lgtv.write(values)
@@ -380,7 +587,7 @@ class App:
         else:
             s.apply(step, moves, key)
         self.sim_apply(values)
-        return {"set": values}
+        return {"set": values, "by_hand": [m["text"] for m in by_hand]}
 
     def lgtv_restore(self) -> dict:
         if not self.lgtv:
@@ -465,6 +672,10 @@ class App:
 
     def stop_live(self):
         self.live = False
+
+
+def _unit(v) -> float:
+    return min(1.0, max(0.0, float(v)))
 
 
 def _clean(o):
@@ -584,13 +795,18 @@ def make_handler(app: App, token: str | None = None):
                     logmod.set_verbose(bool(b.get("on")))
                     return self._send(200, {"verbose": logmod.verbose()})
                 if path == "/api/lgtv/connect":
-                    return self._send(200, app.lgtv_connect(b["host"]))
+                    return self._send(200, app.lgtv_connect(b["host"], b.get("tv_name", "")))
                 if path == "/api/lgtv/apply":
                     return self._send(200, app.lgtv_apply(b["step"], b["moves"], b.get("key")))
                 if path == "/api/lgtv/restore":
                     return self._send(200, app.lgtv_restore())
                 if path == "/api/diagnostics":
                     return self._send(200, {"saved": str(app.diagnostics())})
+                if path == "/api/patch":
+                    return self._send(200, app.set_patch(b))
+                if path == "/api/session/end":
+                    app.end_session()
+                    return self._send(200, {"ok": True})
                 if path == "/api/stop":
                     app.stop_job()
                     return self._send(200, {"ok": True})

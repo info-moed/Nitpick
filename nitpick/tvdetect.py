@@ -23,6 +23,17 @@ def year_from_model(brand: str, name: str) -> int | None:
     return None
 
 
+def panel_from_model(brand: str, name: str) -> str | None:
+    """LG's panel type from the model name (e.g. OLED55C5PUA): the tandem OLED is in the G and M series from 2025 and
+    in the 77"/83" C series from 2026; other OLEDs are WOLED."""
+    m = re.search(r"OLED(\d{2})([ABCGMZ])([X1-6])", (name or "").upper().replace(" ", ""))
+    if brand != "LG" or not m:
+        return None
+    size, series, year = int(m.group(1)), m.group(2), LG_OLED_YEAR.get(m.group(3)) or 0
+    tandem = (series in "GM" and year >= 2025) or (series == "C" and year >= 2026 and size >= 77)
+    return "woled_tandem" if tandem else "woled"
+
+
 def detect() -> list[dict]:
     if sys.platform != "darwin":
         return []

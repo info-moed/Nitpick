@@ -79,6 +79,26 @@ def last_settings(name: str, mode: str) -> dict:
     return {s["cid"]: s["value"] for s in max(cals, key=lambda c: c["date"])["settings"]} if cals else {}
 
 
+def network(name: str) -> str | None:
+    """The address this TV had on the home network when Nitpick last connected to it."""
+    tv = find(load(), name) if name.strip() else None
+    return (tv or {}).get("lg_host")
+
+
+def remember_network(name: str, host: str, model: str | None = None):
+    """Keep the TV's network address under its name, so the next session connects by itself."""
+    if not name.strip():
+        return
+    with _lock:
+        lib = load()
+        tv = find(lib, name)
+        if tv is None:
+            tv = {"id": uuid.uuid4().hex[:12], "name": name.strip(), "created": time.time(), "calibrations": []}
+            lib["tvs"].append(tv)
+        tv.update(lg_host=host, model=model or tv.get("model"))
+        save(lib)
+
+
 def record(session, name: str, model: str | None = None, correction: str | None = None,
            report: str | None = None) -> dict:
     """Save a finished calibration under the TV's name (created on first use). Returns the TV entry."""

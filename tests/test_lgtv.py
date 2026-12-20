@@ -61,7 +61,7 @@ def app(tmp_path, monkeypatch):
                    "whiteBalanceRedGain": "4", "whiteBalanceGreenGain": "0", "whiteBalanceBlueGain": "-3",
                    "whiteBalanceRedOffset": "0", "whiteBalanceGreenOffset": "0", "whiteBalanceBlueOffset": "0",
                    "backlight": "80", "contrast": "85", "brightness": "50", "whiteBalanceMethod": "2", "pictureMode": "expert1",
-                   **{f"colorManagement{c}{k}": "0" for c in ("Red", "Green", "Blue", "Cyan", "Magenta", "Yellow")
+                   **{f"colorManagement{k}{c}": "0" for c in ("Red", "Green", "Blue", "Cyan", "Magenta", "Yellow")
                       for k in ("Hue", "Saturation", "Luminance")}}
     a = App(simulate=True)
     a.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem"})
@@ -170,3 +170,70 @@ def test_bscpylgtv_still_has_the_calls_nitpick_uses():
     from bscpylgtv import WebOsClient
     for name in ("create", "connect", "disconnect", "get_picture_settings", "set_settings", "get_system_info"):
         assert callable(getattr(WebOsClient, name, None)), name
+
+
+def wait(app, timeout=120):
+    import time as _t
+    end = _t.monotonic() + timeout
+    while app.job.get("state") == "running" and _t.monotonic() < end:
+        _t.perf_counter()   # time.sleep is a no-op in these tests
+    return app.job["state"]
+
+
+def test_the_automatic_run_does_every_step_in_one_go_and_files_it(app):
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    app.run_job("auto")
+    assert wait(app) == "done", app.job.get("error")
+    res = app.job["result"]
+    assert res["scores"]["accuracy_after"]["score"] > res["scores"]["accuracy_before"]["score"]
+    assert {r["step"] for r in res["auto"]} == {"adjust", "wb2", "eotf"}      # Quick: baseline … verify around them
+    assert app.job["saved_to"] == "Den room" and FakeLGTV.tv["whiteBalanceRedGain"] != "4"
+
+
+def test_a_change_that_does_not_help_is_put_back(app):
+    app.lgtv_connect("192.168.1.40")
+    before = copy.deepcopy(FakeLGTV.tv)
+    real = app.sim_apply
+    app.sim_apply = lambda values: real({c: v for c, v in values.items() if not c.startswith("cms.")})  # dead knobs
+    app.meter.noise = 0
+    rows = [app._auto_fix("cms", c) for c in app.session.cms_colors()]
+    moved = [r for r in rows if r["rounds"] > 1]
+    assert moved and all(r["kept_best"] and r["rounds"] == app.AUTO_PATIENCE + 1 for r in moved)   # two tries, then back
+    assert {k: v for k, v in FakeLGTV.tv.items() if k.startswith("colorManagement")} == \
+        {k: v for k, v in before.items() if k.startswith("colorManagement")}
+
+
+def test_controls_that_cannot_be_set_over_the_network_are_not_recorded_as_set(app):
+    app.lgtv_connect("192.168.1.40")
+    s = app.session
+    out = app.lgtv_apply("adjust", s._moves(["color", "contrast"], [3, -2]))
+    assert out["by_hand"] and s.values["color"] == s.controls["color"].default and FakeLGTV.tv["contrast"] == "83"
+
+
+def test_switching_to_or_from_demo_mode_drops_the_tv_connection(app):
+    app.lgtv_connect("192.168.1.40")
+    app.simulate = False
+    assert app.lgtv is None
+
+
+def test_then_hdr_saves_sdr_and_calibrates_hdr10_in_the_same_run(app):
+    from nitpick import library
+    app.start_session({"tv_id": "lg_oled_2021_2026", "year": 2026, "mode": "sdr_movie", "panel": "woled_tandem",
+                       "accuracy": "quick", "tv_name": "Den room"})
+    app.lgtv_connect("192.168.1.40")
+    app.run_job("auto", "then_hdr")
+    assert wait(app) == "done", app.job.get("error")
+    res = app.job["result"]
+    assert app.session.s.mode == "hdr10_movie" and res["sdr"]["saved_to"] == "Den room" and not res["hdr_left_on"]
+    assert [c["mode"] for t in library.load()["tvs"] for c in t["calibrations"]] == ["sdr_movie", "hdr10_movie"]
+    assert res["scores"]["accuracy_after"]["score"] > res["scores"]["accuracy_before"]["score"]
+
+
+def test_the_tvs_network_address_is_kept_under_its_name(app):
+    from nitpick import library
+    app.lgtv_connect("192.168.1.40", "Den room")
+    assert library.network("Den room") == "192.168.1.40" and library.network("den room ") == "192.168.1.40"
+    app.lgtv_connect("192.168.1.41", "Den room")                  # the router gave it a new address
+    assert library.network("Den room") == "192.168.1.41" and len(library.load()["tvs"]) == 1

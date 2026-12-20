@@ -109,3 +109,11 @@ def test_bad_user_profile_file_is_skipped(tmp_path):
     (tmp_path / "a_list.json").write_text("[1, 2]")
     db = TVDatabase(extra_dirs=[tmp_path])
     assert {"lg_oled_2021_2026", "samsung_2020_2026"} <= {t["id"] for t in db.list()}
+
+
+def test_lg_model_name_gives_the_year_and_panel_type():
+    from nitpick.tvdetect import panel_from_model, year_from_model
+    cases = {"OLED55C5PUA.AUS": (2025, "woled"), "OLED77C6HUA": (2026, "woled_tandem"),
+             "OLED65C6AUA": (2026, "woled"), "OLED65G5WUA": (2025, "woled_tandem"), "OLED55B4PUA": (2024, "woled")}
+    for model, want in cases.items():
+        assert (year_from_model("LG", model), panel_from_model("LG", model)) == want, model

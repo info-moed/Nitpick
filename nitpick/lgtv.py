@@ -142,6 +142,10 @@ class LGTV:
         raise RuntimeError(f"The TV didn't take {', '.join(missed)} (it shows {[got.get(k) for k in missed]}). "
                            "Set them with the remote, or check that the TV is in the picture mode you are calibrating.")
 
+    def settable(self, cid) -> bool:
+        """Whether Nitpick can set this control over the network (Gamma, for one, is a named choice: by hand)."""
+        return setting_for(cid, self.year) is not None
+
     # -- Nitpick values ------------------------------------------------------
     def _same_points(self, settings: dict) -> dict:
         """A multipoint array of the wrong length means the wrong model year: every point would be off by one."""

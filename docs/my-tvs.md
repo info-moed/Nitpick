@@ -44,6 +44,14 @@ On LG TVs Nitpick can change the settings itself over your home network, instead
 
 Nitpick then reads the TV's current values (so suggestions start from what the TV really shows) and saves a backup. In each step, **⚡ Set on TV & re-test** sets the suggested values and measures again; **Restore the TV's original settings** puts the backup back. Nitpick reads every value back after setting it and stops with an error if the TV didn't take one. If a change fails partway (the TV dropped off the network), Nitpick reads the TV again, so it keeps showing what the TV really has. Every session saves a backup of its picture mode. Restore uses the oldest backup of the picture mode the TV is showing, which holds what the TV had before Nitpick first changed it, also after Nitpick was quit and opened again. A backup is never written into a different picture mode.
 
+Nitpick keeps the TV's network address under its name in My TVs. Next time you calibrate that TV, it connects by itself; if the router gave the TV a new address, connect once by hand and the new one is kept.
+
+### One run, no clicks
+
+With the TV connected, **⚡ Calibrate automatically** (after the meter check, or at the bottom of the setup step) does every measuring step in one go: it measures, sets the change on the TV, measures again until the step is on target, then runs the final check and saves the result in My TVs. A change that doesn't help is put back: after two in a row, the best values found go back on the TV. Settings that can't be set over the network (Gamma, Color, Tint) are listed for you to change by hand if you like.
+
+Tick **Then HDR too** and, once SDR is done and saved, Nitpick turns on HDR for the TV on the Mac. The TV changes to its HDR picture mode by itself, Nitpick checks the Mac's HDR signal, and the same run calibrates HDR10. If macOS doesn't let Nitpick switch HDR on, it asks you to turn it on in System Settings › Displays and waits until it is on. At the end HDR goes back off.
+
 - Changes go to the **picture mode and input on screen**.
 - What it sets: 2-point white balance (gains and offsets), multipoint white balance (22 points on 2020, 2021 and 2023–2025 models; 24 points on 2022 and 2026 models), color management (luminance, saturation, hue), OLED Pixel Brightness, Brightness (black level) and Contrast. Gamma is a named choice on LG TVs and stays a manual setting.
 - The setting names and multipoint positions come from LG's own picture-settings data, as documented by bscpylgtv for each generation.

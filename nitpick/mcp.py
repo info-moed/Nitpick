@@ -22,7 +22,7 @@ from urllib.parse import quote
 from . import __version__
 from .tvdb import user_dir
 
-STEPS = ["setup", "metercheck", "warmup", "baseline", "adjust", "levels", "wb2", "eotf", "wbmp", "cms", "gaming", "uniformity", "verify"]
+STEPS = ["setup", "metercheck", "warmup", "baseline", "adjust", "levels", "wb2", "eotf", "wbmp", "cms", "gaming", "uniformity", "verify", "auto"]
 
 
 def connection_file():
@@ -76,7 +76,7 @@ def _brief(res: dict | None) -> dict | None:
     keep = ("metric", "passed", "messages", "summary", "baseline", "checklist", "scores", "retest", "anchor", "point",
             "color", "errors", "peak", "clip", "behavior", "Y", "de_white", "cct", "duv", "bars", "target_nits",
             "lum_err_pct", "lum_note", "ready", "max_de", "max_lum_dev_pct", "items", "picture_mode", "notes",
-            "problems", "white_nits", "black_nits", "spread_pct", "correction_ab")
+            "problems", "white_nits", "black_nits", "spread_pct", "correction_ab", "auto")
     out = {k: res[k] for k in keep if k in res}
     sug = res.get("suggestion") or ({"moves": res["moves"]} if "moves" in res else None)
     if sug:
@@ -261,7 +261,10 @@ TOOLS = {
     "nitpick_status": (t_status, "Current session, step results so far, and what is running or waiting for the person.", {}),
     "nitpick_run_step": (t_run, "Measure one step and get the analysis plus the exact TV menu moves to make. Steps: "
                                 + ", ".join(STEPS) + ". key: multipoint point (e.g. 90) for wbmp, color (e.g. red) for cms, "
-                                "grid size for uniformity. Waits up to wait_seconds; long sweeps keep running – then use "
+                                "grid size for uniformity. auto (LG TV connected over the network): every measuring step in one run, "
+                                "setting each suggestion on the TV and measuring again, then the final check (key then_hdr: then the "
+                                "Mac switches the TV to HDR and the same runs for HDR10) – after "
+                                "the person has done the setup checklist and metercheck passed. Waits up to wait_seconds; long sweeps keep running – then use "
                                 "nitpick_wait. If the person must do something (move the meter, play a USB file) the reply "
                                 "says so: tell them, then call nitpick_continue.",
                          {"step": {"type": "string", "enum": STEPS}, "key": S, "wait_seconds": {"type": "number"}}, ["step"]),

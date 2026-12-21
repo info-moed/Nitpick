@@ -947,7 +947,10 @@ def make_handler(app: App, token: str | None = None):
                     logmod.set_verbose(bool(b.get("on")))
                     return self._send(200, {"verbose": logmod.verbose()})
                 if path == "/api/lgtv/connect":
-                    return self._send(200, app.lgtv_connect(b["host"], b.get("tv_name", "")))
+                    try:
+                        return self._send(200, app.lgtv_connect(b["host"], b.get("tv_name", "")))
+                    except FirmwareBlocked as e:   # not a failure to fix: the TV's firmware decides
+                        return self._send(200, {"blocked": str(e)})
                 if path == "/api/lgtv/apply":
                     return self._send(200, app.lgtv_apply(b["step"], b["moves"], b.get("key")))
                 if path == "/api/lgtv/restore":

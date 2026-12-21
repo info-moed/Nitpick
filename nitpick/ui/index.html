@@ -162,7 +162,8 @@ async function quickCheck(){const r=INFO.recognized;Object.assign(OB,{tv:r.profi
  await start({accuracy:'quick'});QUICK=true;go('verify');toast('Quick check of '+r.name+' – keep the meter still');run();}
 async function runAutoFix(){if(RUNNING)return;RUNNING=true;try{await api('/api/run',{step:'auto',key:'fix'})}catch(e){RUNNING=false;return}toast('Fixing on the TV – Nitpick beeps when it’s done');poll('auto');}
 function pickTvName(n){OB.tvName=n.trim();const tv=(INFO.my_tvs||[]).find(t=>t.name.toLowerCase()==OB.tvName.toLowerCase());if(tv){Object.assign(OB,{tv:tv.profile||OB.tv,year:tv.year||OB.year,panel:tv.panel||OB.panel});if(tv.lg_host)OB.lghost=tv.lg_host;onboarding();toast('Using the saved settings for '+tv.name+(tv.lg_host?' – it connects by itself':''));}}
-async function reconnectTv(){toast('Connecting – choose Allow on the TV when it asks…');await api('/api/lgtv/connect',{host:STATE.lg_host,tv_name:OB.tvName||''});
+async function reconnectTv(){toast('Connecting – choose Allow on the TV when it asks…');const r=await api('/api/lgtv/connect',{host:STATE.lg_host,tv_name:OB.tvName||''});
+ if(r.blocked){LGBLOCK=r.blocked;STATE=await api('/api/state');render();toast('The TV paired, but its firmware blocks picture settings – Nitpick uses the remote instead','warn');return}
  const acc=STATE.settings.accuracy,m=STATE.settings.mode;await api('/api/session/end',{stop:true});STATE=null;await start({accuracy:acc,mode:m});toast('Connected – the TV accepts Nitpick again','ok');}
 function resumeCard(){const r=STATE.auto_resume;return `<div class="card">${vbox(['warn','⏸','The automatic run stopped at '+esc(r.at)],`Step ${r.done+1} of ${r.total}. The ${r.done} step${r.done==1?'':'s'} before it ${r.done==1?'is':'are'} kept, starting point included.`)}
  <p><button class="p big" onclick="runResume()">▶ Resume from ${esc(r.at)}</button></p></div>`;}
@@ -253,13 +254,19 @@ function corrStatus(){const p=panelRec(),t=tvRec(),c=p&&(p.by_year||{})[OB.year|
  if(c&&c.exact)return vbox(['ok','✓',`Applied automatically for ${p.label}`],esc(c.label));
  if(c)return vbox(['warn','◐',`Closest available, applied automatically for ${p.label}`],`${esc(c.label)} – not measured on this exact panel type, so white can be slightly off. Best: a .ccss made for this panel, or a .ccmx made with a spectrophotometer on your own TV.`);
  return vbox(['warn','⚠',`No correction for ${p.label} panels is installed yet`],'Nitpick measures without one: results still improve a lot, but white can be off by 1–3 ΔE. Add a .ccss made for this panel type (for example from DisplayCAL’s colorimeter corrections database) to ~/Library/Application Support/ArgyllCMS – Nitpick picks it up automatically.');}
-function lgBox(){return `<h3>Let Nitpick set the TV (optional)</h3><p class="small">Instead of pressing the remote, Nitpick can set white balance, colors and brightness on your LG over your home network. It saves the TV’s current values first, so you can put them back.</p>
+function lgBlocked(){const tv=(INFO.my_tvs||[]).find(t=>t.name.toLowerCase()==(OB.tvName||'').trim().toLowerCase());return LGBLOCK||(tv&&tv.lg_blocked)||null;}
+let LGBLOCK=null;
+function lgBox(){const blocked=!INFO.lgtv&&lgBlocked();if(blocked)return `<h3>Let Nitpick set the TV</h3>${vbox(['warn','ⓘ','Not possible on this TV’s firmware'],'The TV pairs (Allow works), but its webOS 26 firmware no longer lets apps like Nitpick read or change picture settings. That is LG’s decision, not a setting you can change. Nitpick shows every change for the remote instead – nothing else is affected.')}
+ <p class="small mut">If a later firmware update opens it again: <button class="link" onclick="LGBLOCK=null;OB.lgTry=1;onboarding()">try connecting anyway</button></p>${OB.lgTry?lgForm():''}`;
+ return `<h3>Let Nitpick set the TV (optional)</h3><p class="small">Instead of pressing the remote, Nitpick can set white balance, colors and brightness on your LG over your home network. It saves the TV’s current values first, so you can put them back.</p>
  ${INFO.lgtv?vbox(['ok','✓',`Connected to ${esc(INFO.lgtv.model)}`],`At ${esc(INFO.lgtv.host)} – changes go to the picture mode and input on screen.`):''}
- <div class="grid2"><div><label class="f" for="lghost">TV’s IP address (TV: Settings › General › Network)</label><input id="lghost" value="${esc(OB.lghost||'')}" placeholder="e.g. 192.168.1.40" onchange="OB.lghost=this.value"></div>
+ ${lgForm()}`;}
+function lgForm(){return `<div class="grid2"><div><label class="f" for="lghost">TV’s IP address (TV: Settings › General › Network)</label><input id="lghost" value="${esc(OB.lghost||'')}" placeholder="e.g. 192.168.1.40" onchange="OB.lghost=this.value"></div>
  <div style="align-self:end"><button onclick="lgConnect()">${INFO.lgtv?'Connect again':'Connect to the TV'}</button></div></div>
  <p class="small mut">The first time, the TV asks whether to allow the connection – choose Allow with the remote.</p>`;}
 async function lgConnect(){OB.lghost=$('lghost').value.trim();if(!OB.lghost)return toast('Enter the TV’s IP address','bad');toast('Connecting – choose Allow on the TV if it asks…');
- const r=await api('/api/lgtv/connect',{host:OB.lghost,tv_name:OB.tvName||''});INFO.lgtv=r;
+ const r=await api('/api/lgtv/connect',{host:OB.lghost,tv_name:OB.tvName||''});OB.lgTry=0;
+ if(r.blocked){LGBLOCK=r.blocked;INFO.lgtv=null;store.set('ob',OB);onboarding();toast('The TV paired, but its firmware blocks picture settings – Nitpick uses the remote instead','warn');return}INFO.lgtv=r;
  if(r.model_year){OB.year=OB.lgyear=r.model_year;}if(r.panel)OB.panel=r.panel;store.set('ob',OB);onboarding();toast('Connected to '+r.model+(OB.tvName?' – saved for “'+OB.tvName+'”':''),'ok');}
 async function restoreTv(){const r=await api('/api/lgtv/restore',{});STATE=await api('/api/state');toast('TV settings restored','ok');render();}
 function tlabel(m){const a=minutesToAcc(m),l=INFO.accuracy[a].label;return `${m>=60?(m/60)+' h':m+' min'} → ${l}${a=='quick'?' (fast check & main fixes)':a=='standard'?' (full calibration)':a=='thorough'?' (warm-up, more points, drift tracking)':a=='reference'?' (reference-grade sweeps)':' (maximum: warm-up, huge verification, 9 reads/patch)'}`;}

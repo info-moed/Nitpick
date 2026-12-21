@@ -80,12 +80,18 @@ def last_settings(name: str, mode: str) -> dict:
 
 
 def network(name: str) -> str | None:
-    """The address this TV had on the home network when Nitpick last connected to it."""
+    """The address this TV had on the home network when Nitpick last connected to it (none when its firmware
+    blocks picture settings: connecting again only makes the TV ask to pair)."""
     tv = find(load(), name) if name.strip() else None
-    return (tv or {}).get("lg_host")
+    return None if (tv or {}).get("lg_blocked") else (tv or {}).get("lg_host")
 
 
-def remember_network(name: str, host: str, model: str | None = None):
+def network_blocked(name: str) -> str | None:
+    tv = find(load(), name) if name and name.strip() else None
+    return (tv or {}).get("lg_blocked")
+
+
+def remember_network(name: str, host: str, model: str | None = None, blocked: str | None = None):
     """Keep the TV's network address under its name, so the next session connects by itself."""
     if not name.strip():
         return
@@ -96,6 +102,10 @@ def remember_network(name: str, host: str, model: str | None = None):
             tv = {"id": uuid.uuid4().hex[:12], "name": name.strip(), "created": time.time(), "calibrations": []}
             lib["tvs"].append(tv)
         tv.update(lg_host=host, model=model or tv.get("model"))
+        if blocked:   # the TV's firmware keeps picture settings from Nitpick: don't keep asking it to pair
+            tv["lg_blocked"] = blocked
+        else:
+            tv.pop("lg_blocked", None)
         save(lib)
 
 

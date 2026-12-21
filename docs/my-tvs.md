@@ -60,5 +60,8 @@ With **Then every other mode, one after the other** ticked (the default), there 
 - What it sets: 2-point white balance (gains and offsets), multipoint white balance (22 points on 2020, 2021 and 2023–2025 models; 24 points on 2022 and 2026 models), color management (luminance, saturation, hue), OLED Pixel Brightness, Brightness (black level) and Contrast. Gamma is a named choice on LG TVs and stays a manual setting.
 - The setting names and multipoint positions come from LG's own picture-settings data, as documented by bscpylgtv for each generation.
 
+{: .warning }
+LG's webOS 26 firmware (late 2026, also rolled out to some older models) blocks this: it rejects the shared signing identity LG control tools use to pair ("403 Pairing rejected: blacklisted certificate detected"). Nitpick then pairs without it, which works, but the firmware no longer lets the pairing read or change picture settings. Nitpick says so once, remembers it for that TV, and shows every change for the remote; measuring and guidance work as before.
+
 {: .note }
 Samsung TVs have no comparable network interface, so on Samsung you set the values with the remote.

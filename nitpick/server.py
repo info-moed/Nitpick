@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from . import __version__, library
 from . import log as logmod
-from .lgtv import NotPaired, WrongYear
+from .lgtv import FirmwareBlocked, NotPaired, WrongYear
 from .log import log
 from .meter import (PANELS, MeterConfig, MeterError, SimulatedMeter, best_correction, comparison_corrections,
                     find_corrections, find_spotread, open_meter, probe)
@@ -317,7 +317,8 @@ class App:
                          "picture_mode": getattr(self, "tv_picture_mode", None)} if self.lgtv else None,
                 "lgtv_problem": getattr(self, "lgtv_problem", None),
                 "auto_resume": self._resume_label(),
-                "lg_host": library.network(self.tv_name) if getattr(self, "tv_name", "") else None}
+                "lg_host": library.network(self.tv_name) if getattr(self, "tv_name", "") else None,
+                "lg_blocked": library.network_blocked(getattr(self, "tv_name", ""))}
 
     # -- prompts ---------------------------------------------------------
     def _wait_user(self, message: str):
@@ -683,12 +684,16 @@ class App:
         s = self.session
         year = s.profile.year if s else None
         tv = LGTV(host.strip(), year, user_dir().parent / "lgtv.sqlite", timeout=timeout)
-        info = tv.connect()          # first time: the TV asks to allow the connection
+        name = (tv_name or getattr(self, "tv_name", "") or "").strip()
+        try:
+            info = tv.connect()          # first time: the TV asks to allow the connection
+        except FirmwareBlocked as e:
+            library.remember_network(name, tv.host, blocked=str(e))
+            raise
         self.lgtv, self.lgtv_problem = tv, None
         from .tvdetect import panel_from_model, year_from_model
         out = {"host": tv.host, "model": info["model"], "model_year": year_from_model("LG", info["model"]),
                "panel": panel_from_model("LG", info["model"])}   # exact, where the HDMI data only has a build year
-        name = (tv_name or getattr(self, "tv_name", "") or "").strip()
         try:
             library.remember_network(name, tv.host, info["model"])   # next time it connects by itself
         except Exception:  # noqa: BLE001 – a convenience: never fail the connection for it

@@ -372,3 +372,20 @@ def test_a_tv_that_pairs_but_blocks_picture_settings_says_so(app, monkeypatch):
     with pytest.raises(lgtv.NotPaired, match="no longer lets apps like Nitpick"):
         app.lgtv_connect("192.168.1.40")
     assert app.lgtv is None
+
+
+def test_a_firmware_block_is_remembered_and_the_tv_is_not_asked_to_pair_again(app, monkeypatch):
+    from nitpick import library
+
+    def refuses(self, keys):
+        raise lgtv.NotPaired("401 insufficient permissions")
+
+    async def pair(self):
+        pass
+    monkeypatch.setattr(FakeLGTV, "connect", FakeLGTV.__mro__[1].connect)
+    monkeypatch.setattr(FakeLGTV, "_run", lambda self, work: {"modelName": "OLED65C5"})
+    monkeypatch.setattr(FakeLGTV, "_pair", pair)
+    monkeypatch.setattr(FakeLGTV, "read_settings", refuses)
+    with pytest.raises(lgtv.FirmwareBlocked):
+        app.lgtv_connect("192.168.1.40", "Den room")
+    assert library.network("Den room") is None and "firmware" in library.network_blocked("Den room")

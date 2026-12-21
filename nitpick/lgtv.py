@@ -96,6 +96,10 @@ class NotPaired(RuntimeError):
     """The TV no longer accepts Nitpick's pairing (it was reset, or forgot it): it must be allowed again."""
 
 
+class FirmwareBlocked(NotPaired):
+    """Paired, but the firmware keeps picture settings from apps like Nitpick (LG webOS 26)."""
+
+
 class WrongYear(RuntimeError):
     """The TV's multipoint point count doesn't match the chosen model year."""
 
@@ -202,7 +206,7 @@ class LGTV:
             try:
                 self.read_settings(["pictureMode"])
             except NotPaired:
-                raise NotPaired("The TV is paired, but its firmware no longer lets apps like Nitpick read or change "
+                raise FirmwareBlocked("The TV is paired, but its firmware no longer lets apps like Nitpick read or change "
                                 "picture settings (LG blocked the identity they used). Nitpick shows every change "
                                 "for the remote instead.") from e
         self.model = info.get("modelName") or "LG TV"
